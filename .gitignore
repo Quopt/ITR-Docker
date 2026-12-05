@@ -9,3 +9,6 @@
 Thumbs.db
 desktop.ini
 *.log
+
+# Server hardening settings (may contain your own IP addresses)
+server-hardening/harden-ubuntu.conf

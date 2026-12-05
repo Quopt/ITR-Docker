@@ -1,0 +1,44 @@
+# Settings for harden-ubuntu.sh (developed for Ubuntu Server 26.04 LTS).
+# Copy to harden-ubuntu.conf and edit. harden-ubuntu.conf is ignored by git:
+# it may contain your own IP addresses. Passwords never go in this file;
+# the admin password is asked interactively.
+
+# SSH port. Use a non-standard port to reduce automated login attempts.
+SSH_PORT=2243
+
+# Admin account that gets sudo rights. Required. Root login over SSH is switched off,
+# so this is the account you log in with. Pick a name that is not easy to guess.
+ADMIN_USER=
+
+# Optional: SSH public key for the admin account (the key itself, or a path to a .pub file).
+ADMIN_SSH_PUBLIC_KEY=""
+
+# yes = only key login over SSH (needs ADMIN_SSH_PUBLIC_KEY). Default no: password login stays possible.
+DISABLE_SSH_PASSWORD_AUTH=no
+
+# TCP ports open to everyone. 80 and 443 for nginx (or HAProxy).
+PUBLIC_TCP_PORTS="80 443"
+
+# PostgreSQL ports published by Docker (PG_PORT in .env: 25432, or 25432+n per instance).
+PG_PORTS="25432"
+
+# IP addresses (IPv4 or IPv6, CIDR allowed, space separated) that may reach PG_PORTS.
+# Empty = PostgreSQL not reachable from outside. Example: "203.0.113.10 2001:db8::10"
+# Close it again after installation with: sudo itr-firewall close-postgres
+PG_ALLOWED_IPS=""
+
+# Answer ping (IPv4). ICMPv6 is always allowed: IPv6 does not work without it.
+ALLOW_PING=yes
+
+# External network interfaces. auto = the interfaces of the default routes.
+EXT_IFS=auto
+
+# Install Docker from Docker's own repository.
+INSTALL_DOCKER=yes
+RUN_DOCKER_HELLO_WORLD=yes
+
+# Empty /root/.bash_history at the end.
+CLEAR_ROOT_HISTORY=yes
+
+# The script refuses other versions than Ubuntu 26.04 LTS unless this is yes.
+ALLOW_UNTESTED_OS=no

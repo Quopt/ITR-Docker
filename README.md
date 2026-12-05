@@ -3,6 +3,11 @@ ITR docker support files
 
 Please see the wiki http://wiki.itr365.com/index.php?title=Install_on_linux for usage instructions.
 
+## Optional parts
+
+- [server-hardening](server-hardening/README.md): hardens a fresh Ubuntu Server 26.04 LTS host before installation (Docker, admin account, SSH port, fail2ban, Docker-aware firewall).
+- [haproxy](haproxy/README.md): runs several ITR instances on one server behind HAProxy.
+
 ## License
 
 Copyright (C) 2018-2026 Quopt IT Services B.V.

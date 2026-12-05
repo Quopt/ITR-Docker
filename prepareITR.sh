@@ -38,6 +38,40 @@ if [ -z "$WWW" ] || [ -z "$EMAIL" ] || [ -z "$PG_PASSWORD" ] || [ -z "$DBPREFIX"
     exit 1
 fi
 
+# Server hardening (server-hardening/harden-ubuntu.sh) is best done before the installation.
+# /etc/itr/firewall.conf is written by that script, so it shows the server has been hardened.
+# The question is only asked in an interactive terminal; unattended runs continue as before.
+if [ ! -f /etc/itr/firewall.conf ] && [ -t 0 ]; then
+    echo
+    echo "This server has not been hardened with the ITR server hardening script."
+    echo "It installs Docker, creates an admin account, moves SSH to another port,"
+    echo "and sets up fail2ban and a firewall that also protects the Docker containers."
+    while true; do
+        read -r -p "Do you want to harden this server first? [y/n] " HARDEN_ANSWER
+        case "$HARDEN_ANSWER" in
+            [Yy]*)
+                echo
+                echo "Installation stopped. Harden the server first (developed for Ubuntu Server 26.04 LTS):"
+                echo
+                echo "  git clone https://github.com/Quopt/ITR-Docker.git ~/ITR-Docker"
+                echo "  cd ~/ITR-Docker/server-hardening"
+                echo "  cp harden-ubuntu.conf.example harden-ubuntu.conf"
+                echo "  nano harden-ubuntu.conf        # set at least ADMIN_USER"
+                echo "  sudo ./harden-ubuntu.sh harden-ubuntu.conf"
+                echo
+                echo "Keep your SSH session open and test the new login in a second terminal."
+                echo "Then log in as the new admin account and run this script again."
+                echo "More information: https://wiki.itr365.com/index.php?title=Server_hardening"
+                exit 0
+                ;;
+            [Nn]*)
+                echo "Continuing without server hardening."
+                break
+                ;;
+        esac
+    done
+fi
+
 set -x # all commands to stdout
 
 # install packages 
@@ -187,8 +221,10 @@ sudo docker compose --env-file "$ENV_FILE" -f ITRStack${INSTANCE_SUFFIX}.yml up 
 set +x
 echo "DONE! Stack $INSTANCE_NUMBER draait in netwerk $NETWORK_NAME."
 echo "Please note that if you are using multiple networks/customers on a single server you will need to enable HAProxy. "
-echo "Change the config file HAProxy.cfg to your needs and run ./HAProxy.sh to start the ha proxy server."
-echo "Enable traffic to HAProxy on used ports using HAProxy_iptables.sh as inspiration. "
+echo "The HAProxy files are in the folder haproxy (see haproxy/README.md)."
+echo "Change the config file haproxy/HAProxy.cfg to your needs and run ./HAProxy.sh from that folder to start the ha proxy server."
+echo "Enable traffic to HAProxy on used ports using haproxy/HAProxy_iptables.sh as inspiration. "
+echo "(Not needed on a server hardened with server-hardening/harden-ubuntu.sh: it already allows local traffic and ports 80/443.)"
 echo "After you have enabled HAProxy check the connection using curl and get the certificates" 
 echo "Using docker exec -it itr-nginx0 sh"
 echo "and then execeute ./builgNginx.sh FIRSTSTART"

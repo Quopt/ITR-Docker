@@ -1,0 +1,261 @@
+#!/bin/bash
+# Copyright (C) 2018-2026 Quopt IT Services B.V.
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Quopt-Commercial
+#
+# This file is part of ITR (ITR-Docker). It is dual licensed. You may use it
+# under the terms of:
+#   - the GNU Affero General Public License, version 3, as published by the
+#     Free Software Foundation (see the LICENSE file), or
+#   - a commercial licence agreement with Quopt IT Services B.V. (see LICENSING.md).
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
+
+# Installs Docker and hardens a fresh server for ITR.
+#
+# DEVELOPED FOR UBUNTU SERVER 26.04 LTS. Other versions are refused unless
+# ALLOW_UNTESTED_OS=yes is set. Read README.md in this folder before use.
+#
+# Usage:
+#   cp harden-ubuntu.conf.example harden-ubuntu.conf   # then edit it
+#   sudo ./harden-ubuntu.sh [harden-ubuntu.conf]
+#
+# Steps:
+#   1. check the operating system, conflicting firewall tools and a Docker snap
+#   2. update the system
+#   3. install Docker from Docker's own repository
+#   4. create the admin account (password is asked interactively, never stored)
+#   5. SSH: other port, no root login (drop-in file, original sshd_config untouched)
+#   6. fail2ban for SSH on the new port
+#   7. firewall: itr-firewall + systemd service (IPv4 and IPv6, Docker-aware)
+#   8. clear root's shell history
+# Keep your current SSH session open until you have logged in through the new port.
+
+set -euo pipefail
+
+TESTED_UBUNTU_VERSION="26.04"
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CONFIG=${1:-$SCRIPT_DIR/harden-ubuntu.conf}
+
+log() { printf '\n==> %s\n' "$*"; }
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+is_yes() { [ "${1,,}" = "yes" ]; }
+
+[ "$(id -u)" -eq 0 ] || die "run as root: sudo $0 [config file]"
+[ -r "$CONFIG" ] || die "config file $CONFIG not found (copy harden-ubuntu.conf.example and edit it)"
+# shellcheck source=/dev/null
+. "$CONFIG"
+
+SSH_PORT=${SSH_PORT:-2243}
+ADMIN_USER=${ADMIN_USER:-}
+ADMIN_SSH_PUBLIC_KEY=${ADMIN_SSH_PUBLIC_KEY:-}
+DISABLE_SSH_PASSWORD_AUTH=${DISABLE_SSH_PASSWORD_AUTH:-no}
+PUBLIC_TCP_PORTS=${PUBLIC_TCP_PORTS-"80 443"}
+PG_PORTS=${PG_PORTS-"25432"}
+PG_ALLOWED_IPS=${PG_ALLOWED_IPS-""}
+ALLOW_PING=${ALLOW_PING:-yes}
+EXT_IFS=${EXT_IFS:-auto}
+INSTALL_DOCKER=${INSTALL_DOCKER:-yes}
+RUN_DOCKER_HELLO_WORLD=${RUN_DOCKER_HELLO_WORLD:-yes}
+CLEAR_ROOT_HISTORY=${CLEAR_ROOT_HISTORY:-yes}
+ALLOW_UNTESTED_OS=${ALLOW_UNTESTED_OS:-no}
+
+# ---------------------------------------------------------------- 1. checks
+log "1. Checking settings and operating system"
+
+[[ $SSH_PORT =~ ^[0-9]+$ ]] && [ "$SSH_PORT" -ge 1 ] && [ "$SSH_PORT" -le 65535 ] || die "SSH_PORT must be a number between 1 and 65535"
+[ "$SSH_PORT" != "22" ] || warn "SSH_PORT is 22; the SSH port is not moved"
+[[ $ADMIN_USER =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "ADMIN_USER is empty or not a valid user name"
+[ "$ADMIN_USER" != "root" ] || die "ADMIN_USER must not be root"
+for p in $SSH_PORT $PUBLIC_TCP_PORTS $PG_PORTS; do
+    [[ $p =~ ^[0-9]+$ ]] || die "invalid port number: $p"
+done
+if is_yes "$DISABLE_SSH_PASSWORD_AUTH" && [ -z "$ADMIN_SSH_PUBLIC_KEY" ]; then
+    die "DISABLE_SSH_PASSWORD_AUTH=yes needs ADMIN_SSH_PUBLIC_KEY, otherwise nobody can log in"
+fi
+
+# shellcheck source=/dev/null
+. /etc/os-release
+[ "${ID:-}" = "ubuntu" ] || die "this script is for Ubuntu; found ${PRETTY_NAME:-unknown}"
+if [ "${VERSION_ID:-}" != "$TESTED_UBUNTU_VERSION" ]; then
+    is_yes "$ALLOW_UNTESTED_OS" || die "developed for Ubuntu $TESTED_UBUNTU_VERSION LTS; found ${PRETTY_NAME:-unknown}. Set ALLOW_UNTESTED_OS=yes to continue at your own risk."
+    warn "untested operating system ${PRETTY_NAME:-unknown}; continuing because ALLOW_UNTESTED_OS=yes"
+fi
+
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+    die "ufw is active. It would conflict with itr-firewall. Disable it first (ufw disable)."
+fi
+if systemctl is-enabled --quiet netfilter-persistent 2>/dev/null; then
+    die "netfilter-persistent is enabled (saved iptables rules are restored at boot). This script is meant for a fresh server; see README.md, section 'Existing servers'."
+fi
+if command -v snap >/dev/null && snap list docker >/dev/null 2>&1; then
+    die "Docker is installed as a snap (an option of the Ubuntu installer). ITR needs Docker from Docker's own repository: the snap is confined and cannot reach folders such as /data/ITR-data, and two Docker installations would conflict. Remove the snap first with 'sudo snap remove --purge docker' (this removes its containers and images), then run this script again."
+fi
+[ -t 0 ] || die "run this script from an interactive terminal (the admin password is asked)"
+
+# ---------------------------------------------------------------- 2. updates
+log "2. Updating the system"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get -y upgrade
+
+# ---------------------------------------------------------------- 3. Docker
+if is_yes "$INSTALL_DOCKER"; then
+    log "3. Installing Docker"
+    if dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q "install ok installed"; then
+        echo "docker-ce is already installed; skipped"
+    else
+        # remove unofficial packages that conflict with Docker's own packages
+        for pkg in docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc; do
+            if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
+                apt-get -y remove "$pkg"
+            fi
+        done
+        apt-get -y install ca-certificates curl
+        install -m 0755 -d /etc/apt/keyrings
+        curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+        chmod a+r /etc/apt/keyrings/docker.asc
+        codename=${UBUNTU_CODENAME:-$VERSION_CODENAME}
+        curl -fsI "https://download.docker.com/linux/ubuntu/dists/$codename/Release" >/dev/null ||
+            die "Docker has no repository for Ubuntu '$codename' (yet). Install Docker by hand, then run again with INSTALL_DOCKER=no."
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $codename stable" \
+            > /etc/apt/sources.list.d/docker.list
+        apt-get update
+        apt-get -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    fi
+    systemctl enable --now docker
+    if is_yes "$RUN_DOCKER_HELLO_WORLD"; then
+        docker run --rm hello-world
+    fi
+else
+    log "3. Docker installation skipped (INSTALL_DOCKER=no)"
+fi
+
+# ---------------------------------------------------------------- 4. admin account
+log "4. Admin account '$ADMIN_USER'"
+if id "$ADMIN_USER" >/dev/null 2>&1; then
+    echo "user $ADMIN_USER already exists; password not changed"
+else
+    adduser --disabled-password --comment "" "$ADMIN_USER"
+    echo "Choose a password for $ADMIN_USER (needed for sudo):"
+    until passwd "$ADMIN_USER"; do echo "Please try again."; done
+fi
+usermod -aG sudo "$ADMIN_USER"
+
+if [ -n "$ADMIN_SSH_PUBLIC_KEY" ]; then
+    key=$ADMIN_SSH_PUBLIC_KEY
+    [ -f "$key" ] && key=$(cat "$key")
+    home=$(getent passwd "$ADMIN_USER" | cut -d: -f6)
+    group=$(id -gn "$ADMIN_USER")
+    install -d -m 0700 -o "$ADMIN_USER" -g "$group" "$home/.ssh"
+    touch "$home/.ssh/authorized_keys"
+    grep -qxF "$key" "$home/.ssh/authorized_keys" || printf '%s\n' "$key" >> "$home/.ssh/authorized_keys"
+    chown "$ADMIN_USER:$group" "$home/.ssh/authorized_keys"
+    chmod 0600 "$home/.ssh/authorized_keys"
+    echo "SSH public key installed for $ADMIN_USER"
+fi
+
+# ---------------------------------------------------------------- 5. SSH
+log "5. SSH: port $SSH_PORT, no root login"
+grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config ||
+    die "/etc/ssh/sshd_config does not include /etc/ssh/sshd_config.d/*.conf"
+# The name starts with 00 so these values win: for most settings sshd uses the first value it reads
+# (cloud images often set PasswordAuthentication or PermitRootLogin in a later file).
+SSH_DROPIN=/etc/ssh/sshd_config.d/00-itr-hardening.conf
+{
+    echo "# Written by ITR-Docker server-hardening/harden-ubuntu.sh"
+    echo "Port $SSH_PORT"
+    echo "PermitRootLogin no"
+    if is_yes "$DISABLE_SSH_PASSWORD_AUTH"; then
+        echo "PasswordAuthentication no"
+        echo "KbdInteractiveAuthentication no"
+    fi
+} > "$SSH_DROPIN"
+if ! sshd -t; then
+    rm -f "$SSH_DROPIN"
+    die "the SSH configuration is invalid; change removed, SSH not restarted"
+fi
+if systemctl is-enabled --quiet ssh.socket 2>/dev/null; then
+    # socket activation (Ubuntu 22.10 and later): the listening port comes from the socket unit,
+    # which a generator rebuilds from sshd_config on daemon-reload
+    systemctl daemon-reload
+    systemctl restart ssh.socket
+else
+    systemctl restart ssh
+fi
+sleep 2
+ss -Hltn "( sport = :$SSH_PORT )" | grep -q . ||
+    die "SSH does not listen on port $SSH_PORT. The firewall has NOT been applied. Check: systemctl status ssh.socket ssh"
+echo "SSH listens on port $SSH_PORT"
+
+# ---------------------------------------------------------------- 6. fail2ban
+log "6. fail2ban for SSH on port $SSH_PORT"
+apt-get -y install fail2ban python3-systemd
+cat > /etc/fail2ban/jail.d/itr-sshd.local <<EOF
+# Written by ITR-Docker server-hardening/harden-ubuntu.sh
+[sshd]
+enabled = true
+port = $SSH_PORT
+backend = systemd
+EOF
+systemctl enable fail2ban
+
+# ---------------------------------------------------------------- 7. firewall
+log "7. Firewall"
+install -d -m 0755 /etc/itr
+cat > /etc/itr/firewall.conf <<EOF
+# ITR host firewall settings, read by /usr/local/sbin/itr-firewall.
+# Written by harden-ubuntu.sh. After a change run: sudo itr-firewall
+SSH_PORT=$SSH_PORT
+PUBLIC_TCP_PORTS="$PUBLIC_TCP_PORTS"
+PG_PORTS="$PG_PORTS"
+PG_ALLOWED_IPS="$PG_ALLOWED_IPS"
+ALLOW_PING=$ALLOW_PING
+EXT_IFS="$EXT_IFS"
+EOF
+chmod 0600 /etc/itr/firewall.conf
+install -m 0755 "$SCRIPT_DIR/itr-firewall.sh" /usr/local/sbin/itr-firewall
+cat > /etc/systemd/system/itr-firewall.service <<'EOF'
+[Unit]
+Description=ITR host firewall (chains ITR-INPUT and DOCKER-USER)
+Wants=network-online.target
+After=network-online.target docker.service
+# re-apply the rules whenever Docker is restarted
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/itr-firewall apply
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable itr-firewall
+systemctl restart itr-firewall
+systemctl restart fail2ban
+/usr/local/sbin/itr-firewall status
+
+# ---------------------------------------------------------------- 8. history
+if is_yes "$CLEAR_ROOT_HISTORY"; then
+    log "8. Clearing root's shell history"
+    : > /root/.bash_history
+    echo "Done. Your current shell keeps its own history in memory; run 'history -c' in it before you log out."
+fi
+
+# ---------------------------------------------------------------- done
+cat <<EOF
+
+==> Hardening finished.
+
+Next steps:
+  1. Keep this session open. In a NEW terminal, test:  ssh -p $SSH_PORT $ADMIN_USER@<server>
+     and run 'sudo -v' there.
+  2. Only when that works: reboot (sudo reboot) and test the login once more.
+  3. Set the provider's network firewall (for OVH: the Network Firewall in the control panel).
+     See README.md.
+  4. When PostgreSQL access from outside is no longer needed:  sudo itr-firewall close-postgres
+EOF
