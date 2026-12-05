@@ -1,0 +1,115 @@
+# Copyright (C) 2018-2026 Quopt IT Services B.V.
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Quopt-Commercial
+#
+# This file is part of ITR (ITR-Docker). It is dual licensed. You may use it
+# under the terms of:
+#   - the GNU Affero General Public License, version 3, as published by the
+#     Free Software Foundation (see the LICENSE file), or
+#   - a commercial licence agreement with Quopt IT Services B.V. (see LICENSING.md).
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
+
+services:
+  itr-nginx:
+    image: itr-nginx-container
+    container_name: itr-nginx${INSTANCE_SUFFIX}
+    volumes:
+      - /data/ITR-data/nginx/certificates:/etc/nginx/ssl:z
+      - /data/ITR-webclient${INSTANCE_SUFFIX}/:/usr/share/nginx/html:z
+      - /data/ITR-data/nginx/certbot:/etc/letsencrypt/live:z
+    ports:
+      - ${NGINX_HTTP_PORT}:80
+      - ${NGINX_HTTPS_PORT}:443
+    restart: always
+    environment:
+      - WWW=${WWW}
+      - EMAIL=${EMAIL}
+    networks:
+      - itr-network
+    depends_on:
+      - itr-api
+      - itr-public-api
+      - itr-postgresql
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 32000
+        hard: 60000
+
+  itr-api:
+    image: itr-internal-api-container
+    container_name: itr-api${INSTANCE_SUFFIX}
+    volumes:
+      - /data/ITR-API${INSTANCE_SUFFIX}:/etc/ITR/API:z
+      - /data/ITR-public-API${INSTANCE_SUFFIX}:/etc/ITR/Public-API:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/application.cfg:/etc/ITR/API/instance/application.cfg:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/log/internal:/etc/ITR/API/instance/log:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/translations:/etc/ITR/API/instance/translations:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/media:/etc/ITR/API/instance/media:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/cache:/etc/ITR/API/instance/cache:z
+      - /data/ITR-webclient${INSTANCE_SUFFIX}/:/usr/share/nginx/html:z
+    environment:
+      - ITRPORT=${ITR_API_PORT}
+      - ITRTHREADS=40
+    restart: always
+    networks:
+      - itr-network
+    depends_on:
+      - itr-postgresql
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 32000
+        hard: 60000
+
+  itr-public-api:
+    image: itr-external-api-container
+    container_name: itr-public-api${INSTANCE_SUFFIX}
+    volumes:
+      - /data/ITR-API${INSTANCE_SUFFIX}:/etc/ITR/API:z
+      - /data/ITR-public-API${INSTANCE_SUFFIX}:/etc/ITR/Public-API:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/application.cfg:/etc/ITR/API/instance/application.cfg:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/log/external:/etc/ITR/API/instance/log:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/translations:/etc/ITR/API/instance/translations:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/media:/etc/ITR/API/instance/media:z
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/cache:/etc/ITR/API/instance/cache:z
+      - /data/ITR-webclient${INSTANCE_SUFFIX}/:/usr/share/nginx/html:z
+    environment:
+      - ITRPORT=${ITR_PUBLIC_API_PORT}
+      - ITRTHREADS=5
+    restart: always
+    networks:
+      - itr-network
+    depends_on:
+      - itr-postgresql
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 32000
+        hard: 60000
+
+  itr-postgresql:
+    image: itr-postgres-container
+    container_name: itr-postgresql${INSTANCE_SUFFIX}
+    volumes:
+      - /data/ITR-data/database${INSTANCE_SUFFIX}/data:/var/lib/postgresql/18/docker:z
+      - /data/ITR-data/database${INSTANCE_SUFFIX}/backup:/backup:z
+    restart: always
+    ports:
+      - ${PG_PORT}:5432
+    environment:
+      - PG_PASSWORD=${PG_PASSWORD}
+      - POSTGRES_PASSWORD=${PG_PASSWORD}
+    networks:
+      - itr-network
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 32000
+        hard: 60000
+
+networks:
+  itr-network:
+    driver: bridge

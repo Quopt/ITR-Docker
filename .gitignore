@@ -1,0 +1,11 @@
+# Local environment with real passwords. Start from .env.example.
+.env
+
+# IDE and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

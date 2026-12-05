@@ -1,0 +1,77 @@
+# Copyright (C) 2018-2026 Quopt IT Services B.V.
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Quopt-Commercial
+#
+# This file is part of ITR (ITR-Docker). It is dual licensed. You may use it
+# under the terms of:
+#   - the GNU Affero General Public License, version 3, as published by the
+#     Free Software Foundation (see the LICENSE file), or
+#   - a commercial licence agreement with Quopt IT Services B.V. (see LICENSING.md).
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+# FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
+
+user  nginx;
+worker_processes  1;
+load_module /usr/lib/nginx/modules/ngx_http_perl_module.so;
+error_log  /var/log/nginx/error.log warn;
+pid        /var/run/nginx.pid;
+
+
+events {
+    worker_connections  1024;
+}
+
+
+http {
+    include       /etc/nginx/mime.types;
+    server_tokens off;
+
+    perl_modules perl/lib;
+    perl_modules /usr/lib/perl5/vendor_perl/x86_64-linux-thread-multi;
+
+    perl_set $uri_lowercase 'sub {
+      my $r = shift;
+      my $uri = $r->uri;
+      $uri = lc($uri);
+      return $uri;
+    }';
+
+    default_type  application/octet-stream;
+    log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer" '
+                      '"$http_user_agent" "$http_x_forwarded_for"';
+    access_log  /var/log/nginx/access.log  main;
+
+    sendfile        on;
+    #tcp_nopush     on;
+    keepalive_timeout  65;
+    gzip on;
+    gunzip on;
+    gzip_min_length 100;
+    gzip_proxied    no-cache no-store private expired auth;
+    gzip_types text/plain text/css application/javascript application/json font/woff2;
+
+   upstream backend-itr-api {
+        server itr-api${INSTANCE_SUFFIX}:80;
+        keepalive 50;
+   }
+
+
+   upstream backend-itr-api-public {
+        server itr-public-api${INSTANCE_SUFFIX}:80;
+        keepalive 50;
+   }
+
+
+   server {
+    listen 80;
+    listen [::]:80;
+    root /usr/share/nginx/html/;
+
+    location ^~ /.well-known/acme-challenge/ {
+        allow all;
+        try_files $uri =404;
+    }
+
+   }
