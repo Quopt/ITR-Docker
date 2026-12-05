@@ -22,4 +22,5 @@ Keep your SSH session open until you have logged in through the new port in a se
 |---|---|
 | `harden-ubuntu.sh` | The hardening script |
 | `harden-ubuntu.conf.example` | All settings, with an explanation of each one |
-| `itr-firewall.sh` | The firewall, installed as `/usr/local/sbin/itr-firewall` |
+| `itr-firewall.sh` | The firewall, installed as `/usr/local/sbin/itr-firewall`. It never opens PostgreSQL. |
+| `itr-postgres-access.sh` | Opens PostgreSQL temporarily for one IP address, for maintenance. Installed as `/usr/local/sbin/itr-postgres-access`. |

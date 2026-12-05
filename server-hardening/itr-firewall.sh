@@ -17,15 +17,17 @@
 # Installed by harden-ubuntu.sh as /usr/local/sbin/itr-firewall and run at boot
 # by itr-firewall.service. Settings: /etc/itr/firewall.conf.
 #
-# Usage: itr-firewall [apply|close-postgres|status]
-#   apply           (default) (re)build the rules from the settings file
-#   close-postgres  remove all PostgreSQL access (PG_ALLOWED_IPS="") and apply
-#   status          show the current ITR rules
+# Usage: itr-firewall [apply|status]
+#   apply   (default) (re)build the rules from the settings file
+#   status  show the current ITR rules
 #
-# Rules are kept in two places:
-#   - chain ITR-INPUT (jumped to from INPUT): traffic to the host itself (SSH, HAProxy, ...)
-#   - chain DOCKER-USER: traffic to ports published by Docker containers.
+# Rules are kept in these chains:
+#   - ITR-INPUT (jumped to from INPUT): traffic to the host itself (SSH, HAProxy, ...)
+#   - DOCKER-USER: traffic to ports published by Docker containers.
 #     Docker-published ports never pass INPUT, so they can only be filtered here.
+#   - ITR-PG (jumped to from both): temporary PostgreSQL access. This firewall never
+#     opens PostgreSQL: it creates ITR-PG empty. Only itr-postgres-access fills it,
+#     and every apply (at boot, when Docker restarts) empties it again.
 # Docker's own chains (DOCKER, DOCKER-FORWARD, ...) are never touched.
 # The rules are rebuilt on every run, so running this script twice is safe.
 
@@ -44,12 +46,8 @@ note() { printf 'itr-firewall: %s\n' "$*"; }
 
 : "${SSH_PORT:?SSH_PORT is missing in $CONF}"
 PUBLIC_TCP_PORTS=${PUBLIC_TCP_PORTS-"80 443"}
-PG_PORTS=${PG_PORTS-"25432"}
-PG_ALLOWED_IPS=${PG_ALLOWED_IPS-""}
 ALLOW_PING=${ALLOW_PING:-yes}
 EXT_IFS=${EXT_IFS:-auto}
-
-is_v6() { [[ $1 == *:* ]]; }
 
 external_interfaces() {
     if [ "$EXT_IFS" != "auto" ]; then
@@ -62,7 +60,11 @@ external_interfaces() {
 
 # apply_family <iptables command> <yes|no: IPv6>
 apply_family() {
-    local ipt=$1 v6=$2 ip p ifc
+    local ipt=$1 v6=$2 p ifc
+
+    # --- temporary PostgreSQL access: always empty after apply (see itr-postgres-access)
+    $ipt -N ITR-PG 2>/dev/null || true
+    $ipt -F ITR-PG
 
     # --- traffic to the host itself
     $ipt -N ITR-INPUT 2>/dev/null || true
@@ -80,12 +82,7 @@ apply_family() {
     for p in $PUBLIC_TCP_PORTS; do
         $ipt -A ITR-INPUT -p tcp --dport "$p" -j ACCEPT
     done
-    for ip in $PG_ALLOWED_IPS; do
-        if is_v6 "$ip"; then [ "$v6" = yes ] || continue; else [ "$v6" = no ] || continue; fi
-        for p in $PG_PORTS; do
-            $ipt -A ITR-INPUT -p tcp -s "$ip" --dport "$p" -j ACCEPT
-        done
-    done
+    $ipt -A ITR-INPUT -j ITR-PG
     $ipt -C INPUT -j ITR-INPUT 2>/dev/null || $ipt -A INPUT -j ITR-INPUT
     $ipt -P INPUT DROP
     $ipt -P FORWARD DROP
@@ -102,12 +99,7 @@ apply_family() {
         for p in $PUBLIC_TCP_PORTS; do
             $ipt -A DOCKER-USER -i "$ifc" -p tcp -m conntrack --ctorigdstport "$p" --ctdir ORIGINAL -j RETURN
         done
-        for ip in $PG_ALLOWED_IPS; do
-            if is_v6 "$ip"; then [ "$v6" = yes ] || continue; else [ "$v6" = no ] || continue; fi
-            for p in $PG_PORTS; do
-                $ipt -A DOCKER-USER -i "$ifc" -p tcp -s "$ip" -m conntrack --ctorigdstport "$p" --ctdir ORIGINAL -j RETURN
-            done
-        done
+        $ipt -A DOCKER-USER -i "$ifc" -j ITR-PG
         $ipt -A DOCKER-USER -i "$ifc" -j DROP
     done
     $ipt -A DOCKER-USER -j RETURN
@@ -117,6 +109,8 @@ show_family() {
     local ipt=$1
     echo "### $ipt ITR-INPUT"
     $ipt -S ITR-INPUT 2>/dev/null || echo "(not present)"
+    echo "### $ipt ITR-PG"
+    $ipt -S ITR-PG 2>/dev/null || echo "(not present)"
     echo "### $ipt DOCKER-USER"
     $ipt -S DOCKER-USER 2>/dev/null || echo "(not present)"
 }
@@ -131,16 +125,11 @@ case "$ACTION" in
         if ipv6_available; then apply_family "ip6tables -w" yes; else note "IPv6 not available; skipped"; fi
         note "rules applied (external interfaces: $IFS_LIST)"
         ;;
-    close-postgres)
-        sed -i 's/^PG_ALLOWED_IPS=.*/PG_ALLOWED_IPS=""/' "$CONF"
-        note "PostgreSQL access removed from $CONF"
-        exec "$0" apply
-        ;;
     status)
         show_family iptables
         if ipv6_available; then show_family ip6tables; fi
         ;;
     *)
-        die "unknown action '$ACTION' (use apply, close-postgres or status)"
+        die "unknown action '$ACTION' (use apply or status)"
         ;;
 esac

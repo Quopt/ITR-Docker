@@ -19,13 +19,10 @@ DISABLE_SSH_PASSWORD_AUTH=no
 # TCP ports open to everyone. 80 and 443 for nginx (or HAProxy).
 PUBLIC_TCP_PORTS="80 443"
 
-# PostgreSQL ports published by Docker (PG_PORT in .env: 25432, or 25432+n per instance).
-PG_PORTS="25432"
-
-# IP addresses (IPv4 or IPv6, CIDR allowed, space separated) that may reach PG_PORTS.
-# Empty = PostgreSQL not reachable from outside. Example: "203.0.113.10 2001:db8::10"
-# Close it again after installation with: sudo itr-firewall close-postgres
-PG_ALLOWED_IPS=""
+# PostgreSQL is never opened by the firewall. For maintenance, open it temporarily with
+#   sudo itr-postgres-access open <your IP address> [minutes] [port ...]
+# It closes itself after 60 minutes (default), on 'sudo itr-postgres-access close',
+# and at every reboot or Docker restart.
 
 # Answer ping (IPv4). ICMPv6 is always allowed: IPv6 does not work without it.
 ALLOW_PING=yes

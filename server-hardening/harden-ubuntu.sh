@@ -28,7 +28,8 @@
 #   4. create the admin account (password is asked interactively, never stored)
 #   5. SSH: other port, no root login (drop-in file, original sshd_config untouched)
 #   6. fail2ban for SSH on the new port
-#   7. firewall: itr-firewall + systemd service (IPv4 and IPv6, Docker-aware)
+#   7. firewall: itr-firewall + systemd service (IPv4 and IPv6, Docker-aware).
+#      PostgreSQL stays closed; itr-postgres-access opens it temporarily when needed.
 #   8. clear root's shell history
 # Keep your current SSH session open until you have logged in through the new port.
 
@@ -53,8 +54,6 @@ ADMIN_USER=${ADMIN_USER:-}
 ADMIN_SSH_PUBLIC_KEY=${ADMIN_SSH_PUBLIC_KEY:-}
 DISABLE_SSH_PASSWORD_AUTH=${DISABLE_SSH_PASSWORD_AUTH:-no}
 PUBLIC_TCP_PORTS=${PUBLIC_TCP_PORTS-"80 443"}
-PG_PORTS=${PG_PORTS-"25432"}
-PG_ALLOWED_IPS=${PG_ALLOWED_IPS-""}
 ALLOW_PING=${ALLOW_PING:-yes}
 EXT_IFS=${EXT_IFS:-auto}
 INSTALL_DOCKER=${INSTALL_DOCKER:-yes}
@@ -69,7 +68,7 @@ log "1. Checking settings and operating system"
 [ "$SSH_PORT" != "22" ] || warn "SSH_PORT is 22; the SSH port is not moved"
 [[ $ADMIN_USER =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "ADMIN_USER is empty or not a valid user name"
 [ "$ADMIN_USER" != "root" ] || die "ADMIN_USER must not be root"
-for p in $SSH_PORT $PUBLIC_TCP_PORTS $PG_PORTS; do
+for p in $SSH_PORT $PUBLIC_TCP_PORTS; do
     [[ $p =~ ^[0-9]+$ ]] || die "invalid port number: $p"
 done
 if is_yes "$DISABLE_SSH_PASSWORD_AUTH" && [ -z "$ADMIN_SSH_PUBLIC_KEY" ]; then
@@ -210,13 +209,12 @@ cat > /etc/itr/firewall.conf <<EOF
 # Written by harden-ubuntu.sh. After a change run: sudo itr-firewall
 SSH_PORT=$SSH_PORT
 PUBLIC_TCP_PORTS="$PUBLIC_TCP_PORTS"
-PG_PORTS="$PG_PORTS"
-PG_ALLOWED_IPS="$PG_ALLOWED_IPS"
 ALLOW_PING=$ALLOW_PING
 EXT_IFS="$EXT_IFS"
 EOF
 chmod 0600 /etc/itr/firewall.conf
 install -m 0755 "$SCRIPT_DIR/itr-firewall.sh" /usr/local/sbin/itr-firewall
+install -m 0755 "$SCRIPT_DIR/itr-postgres-access.sh" /usr/local/sbin/itr-postgres-access
 cat > /etc/systemd/system/itr-firewall.service <<'EOF'
 [Unit]
 Description=ITR host firewall (chains ITR-INPUT and DOCKER-USER)
@@ -257,5 +255,6 @@ Next steps:
   2. Only when that works: reboot (sudo reboot) and test the login once more.
   3. Set the provider's network firewall (for OVH: the Network Firewall in the control panel).
      See README.md.
-  4. When PostgreSQL access from outside is no longer needed:  sudo itr-firewall close-postgres
+  4. PostgreSQL is closed to the outside. For maintenance, open it temporarily for your own
+     IP address (closes itself after 60 minutes):  sudo itr-postgres-access open <your IP address>
 EOF
