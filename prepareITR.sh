@@ -44,8 +44,8 @@ fi
 if [ ! -f /etc/itr/firewall.conf ] && [ -t 0 ]; then
     echo
     echo "This server has not been hardened with the ITR server hardening script."
-    echo "It installs Docker, creates an admin account, moves SSH to another port,"
-    echo "and sets up fail2ban and a firewall that also protects the Docker containers."
+    echo "It installs Docker, creates an admin account, allows SSH login with a key only,"
+    echo "moves SSH to another port, and sets up fail2ban and a firewall that also protects the Docker containers."
     while true; do
         read -r -p "Do you want to harden this server first? [y/n] " HARDEN_ANSWER
         case "$HARDEN_ANSWER" in
@@ -56,7 +56,7 @@ if [ ! -f /etc/itr/firewall.conf ] && [ -t 0 ]; then
                 echo "  git clone https://github.com/Quopt/ITR-Docker.git ~/ITR-Docker"
                 echo "  cd ~/ITR-Docker/server-hardening"
                 echo "  cp harden-ubuntu.conf.example harden-ubuntu.conf"
-                echo "  nano harden-ubuntu.conf        # set at least ADMIN_USER"
+                echo "  nano harden-ubuntu.conf        # set ADMIN_USER and ADMIN_SSH_PUBLIC_KEY"
                 echo "  sudo ./harden-ubuntu.sh harden-ubuntu.conf"
                 echo
                 echo "Keep your SSH session open and test the new login in a second terminal."

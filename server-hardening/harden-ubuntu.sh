@@ -17,6 +17,10 @@
 # DEVELOPED FOR UBUNTU SERVER 26.04 LTS. Other versions are refused unless
 # ALLOW_UNTESTED_OS=yes is set. Read README.md in this folder before use.
 #
+# This is a BASIC hardening, a starting point and not a complete security setup.
+# You remain responsible for your own server: check for yourself whether it is
+# sufficient for you or your organisation. Provided as is, without any warranty.
+#
 # Usage:
 #   cp harden-ubuntu.conf.example harden-ubuntu.conf   # then edit it
 #   sudo ./harden-ubuntu.sh [harden-ubuntu.conf]
@@ -52,7 +56,7 @@ is_yes() { [ "${1,,}" = "yes" ]; }
 SSH_PORT=${SSH_PORT:-2243}
 ADMIN_USER=${ADMIN_USER:-}
 ADMIN_SSH_PUBLIC_KEY=${ADMIN_SSH_PUBLIC_KEY:-}
-DISABLE_SSH_PASSWORD_AUTH=${DISABLE_SSH_PASSWORD_AUTH:-no}
+DISABLE_SSH_PASSWORD_AUTH=${DISABLE_SSH_PASSWORD_AUTH:-yes}
 PUBLIC_TCP_PORTS=${PUBLIC_TCP_PORTS-"80 443"}
 ALLOW_PING=${ALLOW_PING:-yes}
 EXT_IFS=${EXT_IFS:-auto}
@@ -71,8 +75,15 @@ log "1. Checking settings and operating system"
 for p in $SSH_PORT $PUBLIC_TCP_PORTS; do
     [[ $p =~ ^[0-9]+$ ]] || die "invalid port number: $p"
 done
-if is_yes "$DISABLE_SSH_PASSWORD_AUTH" && [ -z "$ADMIN_SSH_PUBLIC_KEY" ]; then
-    die "DISABLE_SSH_PASSWORD_AUTH=yes needs ADMIN_SSH_PUBLIC_KEY, otherwise nobody can log in"
+ADMIN_KEY=""
+if [ -n "$ADMIN_SSH_PUBLIC_KEY" ]; then
+    ADMIN_KEY=$ADMIN_SSH_PUBLIC_KEY
+    [ -f "$ADMIN_KEY" ] && ADMIN_KEY=$(cat "$ADMIN_KEY")
+    ssh-keygen -l -f /dev/stdin <<< "$ADMIN_KEY" >/dev/null 2>&1 ||
+        die "ADMIN_SSH_PUBLIC_KEY is not a valid SSH public key (use the contents of your .pub file)"
+fi
+if is_yes "$DISABLE_SSH_PASSWORD_AUTH" && [ -z "$ADMIN_KEY" ]; then
+    die "SSH login is key-only (DISABLE_SSH_PASSWORD_AUTH=yes), so ADMIN_SSH_PUBLIC_KEY is required; otherwise nobody can log in"
 fi
 
 # shellcheck source=/dev/null
@@ -143,9 +154,8 @@ else
 fi
 usermod -aG sudo "$ADMIN_USER"
 
-if [ -n "$ADMIN_SSH_PUBLIC_KEY" ]; then
-    key=$ADMIN_SSH_PUBLIC_KEY
-    [ -f "$key" ] && key=$(cat "$key")
+if [ -n "$ADMIN_KEY" ]; then
+    key=$ADMIN_KEY
     home=$(getent passwd "$ADMIN_USER" | cut -d: -f6)
     group=$(id -gn "$ADMIN_USER")
     install -d -m 0700 -o "$ADMIN_USER" -g "$group" "$home/.ssh"
@@ -157,7 +167,7 @@ if [ -n "$ADMIN_SSH_PUBLIC_KEY" ]; then
 fi
 
 # ---------------------------------------------------------------- 5. SSH
-log "5. SSH: port $SSH_PORT, no root login"
+log "5. SSH: port $SSH_PORT, no root login, key-only: $DISABLE_SSH_PASSWORD_AUTH"
 grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config ||
     die "/etc/ssh/sshd_config does not include /etc/ssh/sshd_config.d/*.conf"
 # The name starts with 00 so these values win: for most settings sshd uses the first value it reads
@@ -168,13 +178,39 @@ SSH_DROPIN=/etc/ssh/sshd_config.d/00-itr-hardening.conf
     echo "Port $SSH_PORT"
     echo "PermitRootLogin no"
     if is_yes "$DISABLE_SSH_PASSWORD_AUTH"; then
+        # key-only: no passwords, no keyboard-interactive (PAM) prompts, and publickey as the only method
+        echo "PubkeyAuthentication yes"
         echo "PasswordAuthentication no"
         echo "KbdInteractiveAuthentication no"
+        echo "PermitEmptyPasswords no"
+        echo "AuthenticationMethods publickey"
     fi
 } > "$SSH_DROPIN"
 if ! sshd -t; then
     rm -f "$SSH_DROPIN"
     die "the SSH configuration is invalid; change removed, SSH not restarted"
+fi
+# Check the settings sshd will really use (after all include files), for the admin account and for root.
+for u in "$ADMIN_USER" root; do
+    eff=$(sshd -T -C "user=$u,host=localhost,addr=127.0.0.1" | tr '[:upper:]' '[:lower:]')
+    expect=("permitrootlogin no")
+    if is_yes "$DISABLE_SSH_PASSWORD_AUTH"; then
+        expect+=("passwordauthentication no" "kbdinteractiveauthentication no" "authenticationmethods publickey")
+    fi
+    for e in "${expect[@]}"; do
+        if ! grep -qx "$e" <<< "$eff"; then
+            rm -f "$SSH_DROPIN"
+            die "sshd would not use '$e' for user $u (another setting overrides it). Change removed, SSH not restarted."
+        fi
+    done
+done
+if grep -qiE '^[[:space:]]*Match[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null; then
+    warn "the SSH configuration contains Match blocks. Check that none of them allows password login: grep -ri '^ *match' /etc/ssh/"
+fi
+if is_yes "$DISABLE_SSH_PASSWORD_AUTH"; then
+    echo "SSH accepts key login only; passwords are refused"
+else
+    warn "DISABLE_SSH_PASSWORD_AUTH=no: SSH still accepts passwords"
 fi
 if systemctl is-enabled --quiet ssh.socket 2>/dev/null; then
     # socket activation (Ubuntu 22.10 and later): the listening port comes from the socket unit,
@@ -251,7 +287,8 @@ cat <<EOF
 
 Next steps:
   1. Keep this session open. In a NEW terminal, test:  ssh -p $SSH_PORT $ADMIN_USER@<server>
-     and run 'sudo -v' there.
+     and run 'sudo -v' there. Check that a password login is refused ("Permission denied (publickey)"):
+     ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password -p $SSH_PORT $ADMIN_USER@<server>
   2. Only when that works: reboot (sudo reboot) and test the login once more.
   3. Set the provider's network firewall (for OVH: the Network Firewall in the control panel).
      See README.md.

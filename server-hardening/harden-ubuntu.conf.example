@@ -10,11 +10,14 @@ SSH_PORT=2243
 # so this is the account you log in with. Pick a name that is not easy to guess.
 ADMIN_USER=
 
-# Optional: SSH public key for the admin account (the key itself, or a path to a .pub file).
+# SSH public key for the admin account: the key itself ("ssh-ed25519 AAAA... name")
+# or a path to a .pub file on the server. Required while DISABLE_SSH_PASSWORD_AUTH=yes.
+# Create a key pair on YOUR OWN computer (ssh-keygen -t ed25519); only the .pub part goes here.
 ADMIN_SSH_PUBLIC_KEY=""
 
-# yes = only key login over SSH (needs ADMIN_SSH_PUBLIC_KEY). Default no: password login stays possible.
-DISABLE_SSH_PASSWORD_AUTH=no
+# yes (default) = SSH accepts key login only. Passwords and keyboard-interactive login are
+# refused for every account. no = password login over SSH stays possible (not recommended).
+DISABLE_SSH_PASSWORD_AUTH=yes
 
 # TCP ports open to everyone. 80 and 443 for nginx (or HAProxy).
 PUBLIC_TCP_PORTS="80 443"
