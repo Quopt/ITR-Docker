@@ -1,5 +1,8 @@
 # Local environment with real passwords. Start from .env.example.
 .env
+# one per instance (.env1, .env2, ...), written by prepareITR.sh
+.env?*
+!.env.example
 
 # IDE and OS
 .idea/

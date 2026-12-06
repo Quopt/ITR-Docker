@@ -12,30 +12,59 @@
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
-# Usage: ./prepareITR.sh <WWW> <EMAIL> <PG_PASSWORD> <SSH/NOSSH> <DBPREFIX> [instance_number]
+# Usage: ./prepareITR.sh <WWW> <EMAIL> <PG_PASSWORD> <ADMIN_PASSWORD> <SSH/NOSSH> <DBPREFIX> [instance_number]
+# A password given as - is asked for without showing it on the screen (recommended: a password
+# on the command line ends up in the shell history).
 
 export WWW=$1
 export EMAIL=$2
 export PG_PASSWORD=$3
-export SSH_MODE=$4
-export DBPREFIX=${5:-ITR}
-export INSTANCE_NUMBER=${6:-}
+export ITR_ADMIN_PASSWORD=$4
+export SSH_MODE=$5
+export DBPREFIX=${6:-ITR}
+export INSTANCE_NUMBER=${7:-}
 
-if [ -z "$WWW" ] || [ -z "$EMAIL" ] || [ -z "$PG_PASSWORD" ] || [ -z "$DBPREFIX" ]; then
-    echo "Usage: $0 <WWW> <EMAIL> <PG_PASSWORD> <SSH/NOSSH> <DBPREFIX> [instance_number]"
+if [ -z "$WWW" ] || [ -z "$EMAIL" ] || [ -z "$PG_PASSWORD" ] || [ -z "$ITR_ADMIN_PASSWORD" ] || [ -z "$DBPREFIX" ]; then
+    echo "Usage: $0 <WWW> <EMAIL> <PG_PASSWORD> <ADMIN_PASSWORD> <SSH/NOSSH> <DBPREFIX> [instance_number]"
 	echo Please supply the following parameters in the following order
-	echo $1 Name of the website
-	echo $2 Your mail address
-	echo $3 The DB password
-	echo $4 SSH or NOSSH. SSH tries to fetch a new certificatie for the name of the website. NO SSH skips that. 
-	echo $5 Database prefix to use. Usually ITR. 
-	echo $6 Instance number. If you want to run multiple customers on a single server specify the customer number. Use 1 for the first instance.
+	echo '$1 Name of the website'
+	echo '$2 Your mail address'
+	echo '$3 The DB password. Use - to be asked for it without showing it.'
+	echo '$4 The password of the Admin account for the first login. Use - to be asked for it without showing it.'
+	echo '$5 SSH or NOSSH. SSH tries to fetch a new certificate for the name of the website. NOSSH skips that.'
+	echo '$6 Database prefix to use. Usually ITR.'
+	echo '$7 Instance number. If you want to run multiple customers on a single server specify the customer number. Use 1 for the first instance.'
 	echo Example
-	echo './prepareITR.sh training.testdimensions.com info@testdimensionss.com change-me-example-password SSH ITR 1'
+	echo './prepareITR.sh training.testdimensions.com info@testdimensions.com - - SSH ITR 1'
 	echo
 	echo If you want the server to list to multiple DNS names then create a file multiwww.txt
 	echo 'Example for filling (all on one line): itr.mydomain.com itr2.mydomain.com itr3.mydomain.com'  
     exit 1
+fi
+
+# ask a password without showing it (when given as -), twice to catch typing errors
+ask_password() {
+    local label=$1 first second
+    while true; do
+        read -r -s -p "$label: " first; echo >&2
+        read -r -s -p "$label (again): " second; echo >&2
+        if [ -z "$first" ]; then
+            echo "The password must not be empty." >&2
+        elif [ "$first" != "$second" ]; then
+            echo "The passwords do not match. Please try again." >&2
+        else
+            printf '%s' "$first"
+            return
+        fi
+    done
+}
+if [ "$PG_PASSWORD" = "-" ]; then
+    PG_PASSWORD=$(ask_password "Database password") || exit 1
+    export PG_PASSWORD
+fi
+if [ "$ITR_ADMIN_PASSWORD" = "-" ]; then
+    ITR_ADMIN_PASSWORD=$(ask_password "Admin password (first login)") || exit 1
+    export ITR_ADMIN_PASSWORD
 fi
 
 # Server hardening (server-hardening/harden-ubuntu.sh) is best done before the installation.
@@ -163,17 +192,24 @@ done
 cd /data/ITR-Docker
 
 # Application config
-sudo touch /data/ITR-data/instance$INSTANCE_SUFFIX/application.cfg
-envsubst < /data/ITR-API$INSTANCE_SUFFIX/instance/application.cfg.template > /data/ITR-data/instance$INSTANCE_SUFFIX/application.cfg
+# The template holds no password: application.cfg reads PG_PASSWORD from the environment of the
+# API containers (see ITRStack.yml.base). Written with sudo because /data/ITR-data belongs to root.
+envsubst '${INSTANCE_SUFFIX} ${DBPREFIX}' < /data/ITR-API$INSTANCE_SUFFIX/instance/application.cfg.template | sudo tee /data/ITR-data/instance$INSTANCE_SUFFIX/application.cfg > /dev/null
 
 # .env file voor deze instantie
 ENV_FILE=".env${INSTANCE_SUFFIX}"
 sudo rm -f "$ENV_FILE"
 sudo touch "$ENV_FILE"
-sudo chmod 666 "$ENV_FILE"
+sudo chmod 600 "$ENV_FILE"   # holds the passwords: readable for root only (docker compose runs with sudo)
 
-echo "POSTGRES_PASSWORD=${PG_PASSWORD}" | sudo tee "$ENV_FILE"
-echo "PG_PASSWORD=${PG_PASSWORD}" | sudo tee -a "$ENV_FILE"
+# the passwords are written without tracing and without echoing them to the screen
+set +x
+echo "POSTGRES_PASSWORD=${PG_PASSWORD}" | sudo tee "$ENV_FILE" > /dev/null
+echo "PG_PASSWORD=${PG_PASSWORD}" | sudo tee -a "$ENV_FILE" > /dev/null
+# initial password of the Admin account; used only when the master database is created
+echo "ITR_ADMIN_PASSWORD=${ITR_ADMIN_PASSWORD}" | sudo tee -a "$ENV_FILE" > /dev/null
+echo "Passwords written to $ENV_FILE"
+set -x
 if [ -f "multiwww.txt" ]; then
   echo "WWW=$(cat multiwww.txt)" | sudo tee -a "$ENV_FILE"
 else
@@ -214,7 +250,9 @@ rm -f ITRStack${INSTANCE_SUFFIX}.yml
 #echo "  ${NETWORK_NAME}:" >> ITRStack${INSTANCE_SUFFIX}.yml
 #echo '    driver: bridge'  >> ITRStack${INSTANCE_SUFFIX}.yml
 
-envsubst < ITRStack.yml.base > ITRStack${INSTANCE_SUFFIX}.yml
+# Only these variables are filled in. PG_PASSWORD and ITR_ADMIN_PASSWORD stay as references, so
+# Docker Compose takes them from the .env file and no password ends up in the generated stack file.
+envsubst '${INSTANCE_SUFFIX} ${NETWORK_NAME} ${NGINX_HTTP_PORT} ${NGINX_HTTPS_PORT} ${PG_PORT} ${WWW} ${EMAIL}' < ITRStack.yml.base > ITRStack${INSTANCE_SUFFIX}.yml
 
 sudo docker compose --env-file "$ENV_FILE" -f ITRStack${INSTANCE_SUFFIX}.yml up -d --force-recreate
 

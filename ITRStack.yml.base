@@ -54,6 +54,10 @@ services:
     environment:
       - ITRPORT=80
       - ITRTHREADS=40
+      # initial password of the Admin account, used only when a database or login is created
+      - ITR_ADMIN_PASSWORD=${ITR_ADMIN_PASSWORD}
+      # database password, read by application.cfg (it holds no password itself)
+      - PG_PASSWORD=${PG_PASSWORD}
     restart: always
     networks:
       - ${NETWORK_NAME}
@@ -72,6 +76,8 @@ services:
       - /data/ITR-API${INSTANCE_SUFFIX}:/etc/ITR/API:z
       - /data/ITR-public-API${INSTANCE_SUFFIX}:/etc/ITR/Public-API:z
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/application.cfg:/etc/ITR/API/instance/application.cfg:z
+      # the public API reads its own instance/application.cfg; it uses the same settings
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/application.cfg:/etc/ITR/Public-API/instance/application.cfg:z
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/log/external:/etc/ITR/API/instance/log:z
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/translations:/etc/ITR/API/instance/translations:z
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/media:/etc/ITR/API/instance/media:z
@@ -80,6 +86,10 @@ services:
     environment:
       - ITRPORT=80
       - ITRTHREADS=5
+      # initial password of the Admin account, used only when a database or login is created
+      - ITR_ADMIN_PASSWORD=${ITR_ADMIN_PASSWORD}
+      # database password, read by application.cfg (it holds no password itself)
+      - PG_PASSWORD=${PG_PASSWORD}
     restart: always
     networks:
       - ${NETWORK_NAME}
