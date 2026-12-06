@@ -11,15 +11,19 @@
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
+# The images are always built from scratch (--pull --no-cache): the system packages are
+# installed and patched at build time, so a cached build layer would keep old packages.
+# Run prepareITR.sh again (with NOSSH) or this script to install the latest patches.
+BUILD="sudo docker build --pull --no-cache"
 cd postgres
-sudo docker build -t itr-postgres-container .
+$BUILD -t itr-postgres-container .
 cd ..
 cd nginx
-sudo docker build -t itr-nginx-container .
+$BUILD -t itr-nginx-container .
 cd ..
 cd python3-external
-sudo docker build -t itr-external-api-container .
+$BUILD -t itr-external-api-container .
 cd ..
 cd python3-internal
-sudo docker build -t itr-internal-api-container .
+$BUILD -t itr-internal-api-container .
 cd ..
