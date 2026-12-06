@@ -24,14 +24,16 @@ export SSH_MODE=$5
 export DBPREFIX=${6:-ITR}
 export INSTANCE_NUMBER=${7:-}
 
-if [ -z "$WWW" ] || [ -z "$EMAIL" ] || [ -z "$PG_PASSWORD" ] || [ -z "$ITR_ADMIN_PASSWORD" ] || [ -z "$DBPREFIX" ]; then
+# $5 must be SSH or NOSSH. This also catches a command in the older order without the admin
+# password (until 2026-12), which would otherwise use SSH/NOSSH as the admin password.
+if [ -z "$WWW" ] || [ -z "$EMAIL" ] || [ -z "$PG_PASSWORD" ] || [ -z "$ITR_ADMIN_PASSWORD" ] || [ -z "$DBPREFIX" ] || { [ "$SSH_MODE" != "SSH" ] && [ "$SSH_MODE" != "NOSSH" ]; }; then
     echo "Usage: $0 <WWW> <EMAIL> <PG_PASSWORD> <ADMIN_PASSWORD> <SSH/NOSSH> <DBPREFIX> [instance_number]"
 	echo Please supply the following parameters in the following order
 	echo '$1 Name of the website'
 	echo '$2 Your mail address'
 	echo '$3 The DB password. Use - to be asked for it without showing it.'
 	echo '$4 The password of the Admin account for the first login. Use - to be asked for it without showing it.'
-	echo '$5 SSH or NOSSH. SSH tries to fetch a new certificate for the name of the website. NOSSH skips that.'
+	echo '$5 SSH or NOSSH (in capitals). SSH requests a certificate for each website name. NOSSH skips that.'
 	echo '$6 Database prefix to use. Usually ITR.'
 	echo '$7 Instance number. If you want to run multiple customers on a single server specify the customer number. Use 1 for the first instance.'
 	echo Example
