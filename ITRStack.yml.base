@@ -11,6 +11,14 @@
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
+# Container output (docker logs) is kept by Docker's json-file driver, which has no limit by
+# default and can fill the disk. Each container keeps at most 5 files of 50 MB.
+x-logging: &itr-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
 services:
   itr-nginx${INSTANCE_SUFFIX}:
     image: itr-nginx-container
@@ -35,6 +43,7 @@ services:
       - itr-api${INSTANCE_SUFFIX}
       - itr-public-api${INSTANCE_SUFFIX}
       - itr-postgresql${INSTANCE_SUFFIX}
+    logging: *itr-logging
     ulimits:
       nproc: 65535
       nofile:
@@ -65,6 +74,7 @@ services:
       - ${NETWORK_NAME}
     depends_on:
       - itr-postgresql${INSTANCE_SUFFIX}
+    logging: *itr-logging
     ulimits:
       nproc: 65535
       nofile:
@@ -97,6 +107,7 @@ services:
       - ${NETWORK_NAME}
     depends_on:
       - itr-postgresql${INSTANCE_SUFFIX}
+    logging: *itr-logging
     ulimits:
       nproc: 65535
       nofile:
@@ -117,6 +128,7 @@ services:
       - POSTGRES_PASSWORD=${PG_PASSWORD}
     networks:
       - ${NETWORK_NAME}
+    logging: *itr-logging
     ulimits:
       nproc: 65535
       nofile:
