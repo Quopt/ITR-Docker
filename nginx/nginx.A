@@ -12,7 +12,8 @@
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
 user  nginx;
-worker_processes  1;
+# one worker per processor core (was 1, which used only one core under load)
+worker_processes  auto;
 load_module /usr/lib/nginx/modules/ngx_http_perl_module.so;
 error_log  /var/log/nginx/error.log warn;
 pid        /var/run/nginx.pid;
@@ -41,9 +42,17 @@ http {
     log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
                       '$status $body_bytes_sent "$http_referer" '
                       '"$http_user_agent" "$http_x_forwarded_for"';
-    access_log  /var/log/nginx/access.log  main;
+    # buffered: lines are written in batches (at most 5 s late) instead of one write per request
+    access_log  /var/log/nginx/access.log  main buffer=32k flush=5s;
 
     sendfile        on;
+    # keep open file descriptors and file information of the web client for 30 s.
+    # The API can replace web client files (install publics, content security policy in default.htm),
+    # so a replaced file may be served for at most 30 s in its old form.
+    open_file_cache          max=2000 inactive=60s;
+    open_file_cache_valid    30s;
+    open_file_cache_min_uses 2;
+    open_file_cache_errors   off;
     #tcp_nopush     on;
     keepalive_timeout  65;
     gzip on;
