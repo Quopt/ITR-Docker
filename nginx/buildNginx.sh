@@ -21,14 +21,23 @@ mkdir -p /usr/share/nginx/html/.well-known/acme-challenge
 echo test > /usr/share/nginx/html/.well-known/acme-challenge/test
 
 # build nginx production configuration
+# A name without a certificate in /etc/nginx/ssl/<name>/ gets no HTTPS server block: nginx refuses
+# to start when one certificate file is missing, which would take every name offline.
+build_conf() {
+ sed 's/${INSTANCE_SUFFIX}/'$INSTANCE_SUFFIX'/g' nginx.A > nginx.conf
+ for value in $WWW
+ do
+  export WWWInstance=$value
+  if [ -f "/etc/nginx/ssl/$value/fullchain.pem" ] && [ -f "/etc/nginx/ssl/$value/privkey.pem" ]; then
+   sed 's/$WWWInstance/'$WWWInstance'/g' nginx.B >> nginx.conf
+  else
+   echo "No certificate in /etc/nginx/ssl/$value: HTTPS for $value is skipped"
+  fi
+ done
+ echo } >> nginx.conf
+}
 export WWW=$WWWOLD
-sed 's/${INSTANCE_SUFFIX}/'$INSTANCE_SUFFIX'/g' nginx.A > nginx.conf
-for value in $WWW
-do
- export WWWInstance=$value
- sed 's/$WWWInstance/'$WWWInstance'/g' nginx.B >> nginx.conf
-done
-echo } >> nginx.conf
+build_conf
 cp nginx.conf /etc/nginx/nginx.conf
 
 if [ "$1" == "FIRSTSTART" ]
@@ -46,6 +55,8 @@ then
   certbot certonly --webroot -w /usr/share/nginx/html -d "$value" --agree-tos -m "$EMAIL" -n
  done
  cp -rL /etc/letsencrypt/live/. /etc/nginx/ssl/.
+ # the new certificates are there now: build the configuration again
+ build_conf
 fi
 
 cp nginx.conf /etc/nginx/nginx.conf

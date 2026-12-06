@@ -241,6 +241,9 @@ sudo ./build.sh
 
 # Certificaten indien nodig
 if [ "$SSH_MODE" == "SSH" ]; then
+  # On an existing installation the running nginx container holds the HTTP port, which the
+  # certificate request needs. It is stopped here; docker compose below starts it again.
+  sudo docker stop itr-nginx${INSTANCE_SUFFIX} 2>/dev/null || true
   sudo docker run -i --rm \
     -v /data/ITR-data/nginx/certificates:/etc/nginx/ssl:z \
     -v /data/ITR-webclient${INSTANCE_SUFFIX}/:/usr/share/nginx/html:z \
