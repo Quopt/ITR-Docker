@@ -58,7 +58,7 @@ http {
     gzip on;
     gunzip on;
     gzip_min_length 100;
-    # compress all proxied API responses here (the API itself does not, API_COMPRESSION = N in application.cfg):
+    # compress all proxied API responses here (the API itself does not, COMPRESS_API_RESPONSES = N in application.cfg):
     # gzip in nginx costs far less processor time than in Python. Was: no-cache no-store private expired auth
     gzip_proxied    any;
     gzip_types text/plain text/css application/javascript application/json font/woff2;
