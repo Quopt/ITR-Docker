@@ -37,8 +37,10 @@ if [ -z "$WWW" ] || [ -z "$EMAIL" ] || [ -z "$PG_PASSWORD" ] || [ -z "$ITR_ADMIN
 	echo Example
 	echo './prepareITR.sh training.testdimensions.com info@testdimensions.com - - SSH ITR 1'
 	echo
-	echo If you want the server to list to multiple DNS names then create a file multiwww.txt
-	echo 'Example for filling (all on one line): itr.mydomain.com itr2.mydomain.com itr3.mydomain.com'  
+	echo
+	echo 'More than one website name: put them between quotes, separated by spaces, for example'
+	echo '"itr.mydomain.com itr2.mydomain.com". Each name gets its own certificate.'
+	echo 'The older way still works: a file multiwww.txt in /data/ITR-Docker with all names on one line.'
     exit 1
 fi
 
@@ -162,7 +164,8 @@ sudo mkdir -p /data/ITR-data/instance${INSTANCE_SUFFIX}/cache
 sudo mkdir -p /data/ITR-data/database${INSTANCE_SUFFIX}/data
 sudo mkdir -p /data/ITR-data/database${INSTANCE_SUFFIX}/backup
 sudo mkdir -p /data/ITR-data/nginx/certificates
-sudo mkdir -p /data/ITR-data/nginx/certbot
+# all of /etc/letsencrypt of the nginx container, per instance (needed for certificate renewal)
+sudo mkdir -p /data/ITR-data/nginx/letsencrypt${INSTANCE_SUFFIX}
 
 # get docker setup repo 
 sudo mkdir -p /data/ITR-Docker
@@ -210,11 +213,13 @@ echo "PG_PASSWORD=${PG_PASSWORD}" | sudo tee -a "$ENV_FILE" > /dev/null
 echo "ITR_ADMIN_PASSWORD=${ITR_ADMIN_PASSWORD}" | sudo tee -a "$ENV_FILE" > /dev/null
 echo "Passwords written to $ENV_FILE"
 set -x
+# multiwww.txt (older way to give more than one website name) replaces the names of $1, also for
+# the certificates and the stack file. Until 2026-12 it was only written to the .env file, so the
+# certificate request and nginx used the first name only.
 if [ -f "multiwww.txt" ]; then
-  echo "WWW=$(cat multiwww.txt)" | sudo tee -a "$ENV_FILE"
-else
-  echo "WWW=${WWW}" | sudo tee -a "$ENV_FILE"
+  export WWW="$(cat multiwww.txt)"
 fi
+echo "WWW=${WWW}" | sudo tee -a "$ENV_FILE"
 echo "EMAIL=${EMAIL}" | sudo tee -a "$ENV_FILE"
 echo "DBPREFIX=${DBPREFIX}" | sudo tee -a "$ENV_FILE"
 echo "NGINX_HTTP_PORT=${NGINX_HTTP_PORT}" | sudo tee -a "$ENV_FILE"
@@ -236,20 +241,16 @@ sudo ./build.sh
 if [ "$SSH_MODE" == "SSH" ]; then
   sudo docker run -i --rm \
     -v /data/ITR-data/nginx/certificates:/etc/nginx/ssl:z \
-    -v /data/ITR-webclient/:/usr/share/nginx/html:z \
-    -v /data/ITR-data/nginx/certbot:/etc/letsencrypt/live:z \
+    -v /data/ITR-webclient${INSTANCE_SUFFIX}/:/usr/share/nginx/html:z \
+    -v /data/ITR-data/nginx/letsencrypt${INSTANCE_SUFFIX}:/etc/letsencrypt:z \
     -p ${NGINX_HTTP_PORT}:80 \
-    -e WWW=$WWW -e EMAIL=$EMAIL \
+    -e "WWW=$WWW" -e "EMAIL=$EMAIL" \
     itr-nginx-container sh -c "/etc/certbot/buildNginx.sh FIRSTSTART"
 fi
 
 # Start containers met eigen netwerk en env file
 # /data/ITR-Docker belongs to root (cloned with sudo), so remove and write the file with sudo
 sudo rm -f ITRStack${INSTANCE_SUFFIX}.yml
-#cp ITRStack.yml.base ITRStack${INSTANCE_SUFFIX}.yml
-#echo 'networks:' >>  ITRStack${INSTANCE_SUFFIX}.yml
-#echo "  ${NETWORK_NAME}:" >> ITRStack${INSTANCE_SUFFIX}.yml
-#echo '    driver: bridge'  >> ITRStack${INSTANCE_SUFFIX}.yml
 
 # Only these variables are filled in. PG_PASSWORD and ITR_ADMIN_PASSWORD stay as references, so
 # Docker Compose takes them from the .env file and no password ends up in the generated stack file.

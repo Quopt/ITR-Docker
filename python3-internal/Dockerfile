@@ -26,6 +26,14 @@ RUN apt-get update && \
     apt-get install -y python3 python3-venv python3-dev python3-pip build-essential libpq-dev libssl-dev libffi-dev git vim wget nodejs && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
+# Python packages are installed at build time too, in a virtual environment outside the mounted code
+# folder, so a container starts in seconds instead of minutes (psycopg2 and cffi are built from
+# source). requirements.txt is taken from the same branch that prepareITR.sh deploys. startMe.sh
+# still runs pip install at every start: that is quick when nothing changed, and it picks up a
+# requirements.txt that was updated later (installpublics/itr-api).
+ADD https://raw.githubusercontent.com/Quopt/ITR-API/master/requirements.txt /opt/itr/requirements.txt
+RUN python3 -m venv /opt/venv &&     /opt/venv/bin/pip install --no-cache-dir --upgrade pip &&     /opt/venv/bin/pip install --no-cache-dir -r /opt/itr/requirements.txt
+
 COPY startMe.sh .
 RUN chmod 755 startMe.sh
 ENTRYPOINT ["bash","-c","/etc/ITR/startMe.sh"]

@@ -12,6 +12,8 @@
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
 cd /etc/certbot/
+# cron runs the certificate renewal (see Dockerfile); busybox crond puts itself in the background
+crond -l 8
 while sleep 10
 do
   cd /etc/certbot

@@ -18,7 +18,9 @@ services:
     volumes:
       - /data/ITR-data/nginx/certificates:/etc/nginx/ssl:z
       - /data/ITR-webclient${INSTANCE_SUFFIX}/:/usr/share/nginx/html:z
-      - /data/ITR-data/nginx/certbot:/etc/letsencrypt/live:z
+      # all of /etc/letsencrypt (account, renewal settings, certificates), needed for renewal.
+      # Until 2026-12 only the live folder was kept (/data/ITR-data/nginx/certbot).
+      - /data/ITR-data/nginx/letsencrypt${INSTANCE_SUFFIX}:/etc/letsencrypt:z
     ports:
       - ${NGINX_HTTP_PORT}:80
       - ${NGINX_HTTPS_PORT}:443

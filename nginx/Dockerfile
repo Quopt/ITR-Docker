@@ -32,8 +32,12 @@ COPY nginx.A2 nginx.A2
 COPY nginx.B nginx.B
 RUN chmod +x buildNginx.sh
 
-RUN echo "0    0       *       *       0      /usr/bin/certbot renew --quiet > /etc/nginx/ssl/certbot.log" >> /etc/crontabs/root
-RUN echo "10    0       *       *       0      cp -rL /etc/letsencrypt/live/. /etc/nginx/ssl/. && nginx -s reload > /etc/nginx/ssl/certbot.log" >> /etc/crontabs/root
+# Certificate renewal. crond is started by startMe.sh. certbot renew only renews a certificate that
+# expires within 30 days; the deploy hook copies a renewed certificate to /etc/nginx/ssl (where
+# nginx.B reads it) and reloads nginx. /etc/letsencrypt must be a mounted folder (see
+# ITRStack.yml.base): it holds the account, the renewal settings and the certificates.
+# Until 2026-12 two weekly jobs did this, but crond was never started, so nothing was renewed.
+RUN echo "0    3       *       *       *      /usr/bin/certbot renew --quiet --deploy-hook 'cp -rL /etc/letsencrypt/live/. /etc/nginx/ssl/. && nginx -s reload' >> /etc/nginx/ssl/certbot.log 2>&1" >> /etc/crontabs/root
 
 COPY startMe.sh /tmp/startMe.sh
 RUN chmod +x /tmp/startMe.sh

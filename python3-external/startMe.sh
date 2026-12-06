@@ -11,13 +11,13 @@
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
-# Python, Node.js and the system packages are part of the image (see Dockerfile). Only the Python
-# packages are installed at start: the public API can be updated with new code
-# (installpublics/itr-public-api), and with it requirements.txt.
+# Python, Node.js, the system packages and the Python packages are part of the image (see
+# Dockerfile), in the virtual environment /opt/venv. pip install still runs at every start: the
+# public API can be updated with new code (installpublics/itr-public-api), and with it
+# requirements.txt. When nothing changed this only checks the installed packages.
+# (Until 2026-12 the virtual environment was .venv in the mounted code folder and was rebuilt at
+# every start. A .venv folder left there by an older image is no longer used.)
 cd /etc/ITR/Public-API
-rm -rf .venv
-python3 -m venv .venv
-source .venv/bin/activate
-pip install --upgrade pip
+source /opt/venv/bin/activate
 pip install -r requirements.txt
 python3 application.py

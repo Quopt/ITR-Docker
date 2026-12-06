@@ -15,3 +15,6 @@ desktop.ini
 
 # Server hardening settings (may contain your own IP addresses)
 server-hardening/harden-ubuntu.conf
+
+# Stack files written by prepareITR.sh from ITRStack.yml.base (ITRStack.yml, ITRStack1.yml, ...)
+ITRStack*.yml
