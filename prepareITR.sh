@@ -244,7 +244,8 @@ if [ "$SSH_MODE" == "SSH" ]; then
 fi
 
 # Start containers met eigen netwerk en env file
-rm -f ITRStack${INSTANCE_SUFFIX}.yml
+# /data/ITR-Docker belongs to root (cloned with sudo), so remove and write the file with sudo
+sudo rm -f ITRStack${INSTANCE_SUFFIX}.yml
 #cp ITRStack.yml.base ITRStack${INSTANCE_SUFFIX}.yml
 #echo 'networks:' >>  ITRStack${INSTANCE_SUFFIX}.yml
 #echo "  ${NETWORK_NAME}:" >> ITRStack${INSTANCE_SUFFIX}.yml
@@ -252,7 +253,7 @@ rm -f ITRStack${INSTANCE_SUFFIX}.yml
 
 # Only these variables are filled in. PG_PASSWORD and ITR_ADMIN_PASSWORD stay as references, so
 # Docker Compose takes them from the .env file and no password ends up in the generated stack file.
-envsubst '${INSTANCE_SUFFIX} ${NETWORK_NAME} ${NGINX_HTTP_PORT} ${NGINX_HTTPS_PORT} ${PG_PORT} ${WWW} ${EMAIL}' < ITRStack.yml.base > ITRStack${INSTANCE_SUFFIX}.yml
+envsubst '${INSTANCE_SUFFIX} ${NETWORK_NAME} ${NGINX_HTTP_PORT} ${NGINX_HTTPS_PORT} ${PG_PORT} ${WWW} ${EMAIL}' < ITRStack.yml.base | sudo tee ITRStack${INSTANCE_SUFFIX}.yml > /dev/null
 
 sudo docker compose --env-file "$ENV_FILE" -f ITRStack${INSTANCE_SUFFIX}.yml up -d --force-recreate
 

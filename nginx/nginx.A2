@@ -40,6 +40,12 @@ http {
     listen [::]:80;
 
     server_name $WWWInstance;
+    # certbot --webroot writes the challenge here (see buildNginx.sh); same as in nginx.A
+    root /usr/share/nginx/html/;
+    location ^~ /.well-known/acme-challenge/ {
+        allow all;
+        try_files $uri =404;
+    }
 
    }
 }

@@ -13,7 +13,7 @@
 
 FROM postgres:18
 
-RUN apt-get update && apt-get upgrade
+RUN apt-get update && apt-get upgrade -y
 RUN apt-get install -y postgresql-18-cron cron zip
 
 COPY startMe.sh /tmp/startMe.sh

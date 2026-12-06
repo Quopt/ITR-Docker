@@ -54,7 +54,9 @@ ENV NPM_CONFIG_LOGLEVEL=error
 ENV NPM_CONFIG_FUND=false
 ENV NPM_CONFIG_AUDIT=false
 RUN npm cache clean --force
-RUN npm install -g npm@latest
+# npm 11 and later need Node.js 22 or newer; this image uses Node.js 20 (nodesource setup_20.x).
+# Changing the Node.js version touches scoring (score_test.js) and needs a regression test first.
+RUN npm install -g npm@10
 RUN npm install
 
 COPY startMe.sh .
