@@ -37,6 +37,12 @@ EXT_IFS=auto
 INSTALL_DOCKER=yes
 RUN_DOCKER_HELLO_WORLD=yes
 
+# Ubuntu installs its security updates automatically every day (unattended-upgrades).
+# yes (default) = Docker's own packages are updated automatically too. An update of Docker
+# restarts the Docker service, and with it the ITR containers (a short interruption).
+# no = update Docker yourself (sudo apt upgrade).
+AUTO_UPDATE_DOCKER=yes
+
 # Empty /root/.bash_history at the end.
 CLEAR_ROOT_HISTORY=yes
 

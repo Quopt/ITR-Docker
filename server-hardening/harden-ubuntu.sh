@@ -29,10 +29,11 @@
 #   1. check the operating system, conflicting firewall tools and a Docker snap
 #   2. update the system
 #   3. install Docker from Docker's own repository
-#   4. create the admin account (password is asked interactively, never stored)
-#   5. SSH: other port, no root login (drop-in file, original sshd_config untouched)
-#   6. fail2ban for SSH on the new port
-#   7. firewall: itr-firewall + systemd service (IPv4 and IPv6, Docker-aware).
+#   4. automatic daily updates (unattended-upgrades), including Docker's own packages
+#   5. create the admin account (password is asked interactively, never stored)
+#   6. SSH: other port, no root login (drop-in file, original sshd_config untouched)
+#   7. fail2ban for SSH on the new port
+#   8. firewall: itr-firewall + systemd service (IPv4 and IPv6, Docker-aware).
 #      PostgreSQL stays closed; itr-postgres-access opens it temporarily when needed.
 #   8. clear root's shell history
 # Keep your current SSH session open until you have logged in through the new port.
@@ -62,6 +63,7 @@ ALLOW_PING=${ALLOW_PING:-yes}
 EXT_IFS=${EXT_IFS:-auto}
 INSTALL_DOCKER=${INSTALL_DOCKER:-yes}
 RUN_DOCKER_HELLO_WORLD=${RUN_DOCKER_HELLO_WORLD:-yes}
+AUTO_UPDATE_DOCKER=${AUTO_UPDATE_DOCKER:-yes}
 CLEAR_ROOT_HISTORY=${CLEAR_ROOT_HISTORY:-yes}
 ALLOW_UNTESTED_OS=${ALLOW_UNTESTED_OS:-no}
 
@@ -143,8 +145,33 @@ else
     log "3. Docker installation skipped (INSTALL_DOCKER=no)"
 fi
 
-# ---------------------------------------------------------------- 4. admin account
-log "4. Admin account '$ADMIN_USER'"
+# ---------------------------------------------------------------- 4. automatic updates
+log "4. Automatic updates (unattended-upgrades)"
+# Ubuntu installs its own security updates daily with unattended-upgrades. It only takes packages
+# from the origins it allows, so Docker (from Docker's own repository) is not updated by default.
+# Our settings go in a separate file, so Ubuntu's 50unattended-upgrades stays untouched.
+apt-get -y install unattended-upgrades
+UU_CONF=/etc/apt/apt.conf.d/52itr-unattended-upgrades
+{
+    echo "// Written by ITR-Docker server-hardening/harden-ubuntu.sh"
+    echo "APT::Periodic::Update-Package-Lists \"1\";"
+    echo "APT::Periodic::Unattended-Upgrade \"1\";"
+    if is_yes "$AUTO_UPDATE_DOCKER"; then
+        # updating Docker restarts the Docker service and with it the running containers
+        echo "Unattended-Upgrade::Origins-Pattern { \"origin=Docker,label=Docker CE\"; };"
+    fi
+} > "$UU_CONF"
+apt-config dump >/dev/null || { rm -f "$UU_CONF"; die "the unattended-upgrades settings are invalid; $UU_CONF removed"; }
+if is_yes "$AUTO_UPDATE_DOCKER"; then
+    [ -f /etc/apt/sources.list.d/docker.list ] ||
+        warn "AUTO_UPDATE_DOCKER=yes, but Docker's own repository is not configured; only Ubuntu updates are installed"
+    echo "Ubuntu security updates and Docker updates are installed automatically every day"
+else
+    echo "Ubuntu security updates are installed automatically every day; Docker is not (AUTO_UPDATE_DOCKER=no)"
+fi
+
+# ---------------------------------------------------------------- 5. admin account
+log "5. Admin account '$ADMIN_USER'"
 if id "$ADMIN_USER" >/dev/null 2>&1; then
     echo "user $ADMIN_USER already exists; password not changed"
 else
@@ -166,8 +193,8 @@ if [ -n "$ADMIN_KEY" ]; then
     echo "SSH public key installed for $ADMIN_USER"
 fi
 
-# ---------------------------------------------------------------- 5. SSH
-log "5. SSH: port $SSH_PORT, no root login, key-only: $DISABLE_SSH_PASSWORD_AUTH"
+# ---------------------------------------------------------------- 6. SSH
+log "6. SSH: port $SSH_PORT, no root login, key-only: $DISABLE_SSH_PASSWORD_AUTH"
 grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config ||
     die "/etc/ssh/sshd_config does not include /etc/ssh/sshd_config.d/*.conf"
 # The name starts with 00 so these values win: for most settings sshd uses the first value it reads
@@ -225,8 +252,8 @@ ss -Hltn "( sport = :$SSH_PORT )" | grep -q . ||
     die "SSH does not listen on port $SSH_PORT. The firewall has NOT been applied. Check: systemctl status ssh.socket ssh"
 echo "SSH listens on port $SSH_PORT"
 
-# ---------------------------------------------------------------- 6. fail2ban
-log "6. fail2ban for SSH on port $SSH_PORT"
+# ---------------------------------------------------------------- 7. fail2ban
+log "7. fail2ban for SSH on port $SSH_PORT"
 apt-get -y install fail2ban python3-systemd
 cat > /etc/fail2ban/jail.d/itr-sshd.local <<EOF
 # Written by ITR-Docker server-hardening/harden-ubuntu.sh
@@ -237,8 +264,8 @@ backend = systemd
 EOF
 systemctl enable fail2ban
 
-# ---------------------------------------------------------------- 7. firewall
-log "7. Firewall"
+# ---------------------------------------------------------------- 8. firewall
+log "8. Firewall"
 install -d -m 0755 /etc/itr
 cat > /etc/itr/firewall.conf <<EOF
 # ITR host firewall settings, read by /usr/local/sbin/itr-firewall.
@@ -273,9 +300,9 @@ systemctl restart itr-firewall
 systemctl restart fail2ban
 /usr/local/sbin/itr-firewall status
 
-# ---------------------------------------------------------------- 8. history
+# ---------------------------------------------------------------- 9. history
 if is_yes "$CLEAR_ROOT_HISTORY"; then
-    log "8. Clearing root's shell history"
+    log "9. Clearing root's shell history"
     : > /root/.bash_history
     echo "Done. Your current shell keeps its own history in memory; run 'history -c' in it before you log out."
 fi

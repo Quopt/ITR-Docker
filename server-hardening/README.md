@@ -1,10 +1,10 @@
 # Server hardening (optional)
 
-Hardens a fresh server before you install ITR with `prepareITR.sh`. The script installs Docker, creates an admin account, allows SSH login with a key only (no passwords), moves SSH to another port, sets up fail2ban, and adds a firewall for IPv4 and IPv6 that also protects the Docker containers.
+Hardens a fresh server before you install ITR with `prepareITR.sh`. The script installs Docker, turns on automatic daily updates (Ubuntu security updates and Docker's own packages), creates an admin account, allows SSH login with a key only (no passwords), moves SSH to another port, sets up fail2ban, and adds a firewall for IPv4 and IPv6 that also protects the Docker containers.
 
 **Developed for Ubuntu Server 26.04 LTS.**
 
-**This is a basic hardening.** It is a starting point, not a complete security setup: monitoring, intrusion detection, regular updates and your organisation's own security rules are not covered. You remain responsible for your own server. Check for yourself whether this is sufficient for you or your organisation. The scripts are provided as is, without any warranty (see the licence).
+**This is a basic hardening.** It is a starting point, not a complete security setup: monitoring, intrusion detection, restarting after kernel updates, updating the ITR containers and your organisation's own security rules are not covered. You remain responsible for your own server. Check for yourself whether this is sufficient for you or your organisation. The scripts are provided as is, without any warranty (see the licence).
 
 The full documentation is on the wiki: **<https://wiki.itr365.com/index.php?title=Server_hardening>**
 
