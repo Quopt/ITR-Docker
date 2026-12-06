@@ -229,6 +229,8 @@ echo "NGINX_HTTPS_PORT=${NGINX_HTTPS_PORT}" | sudo tee -a "$ENV_FILE"
 echo "ITR_API_PORT=${API_PORT}" | sudo tee -a "$ENV_FILE"
 echo "ITR_PUBLIC_API_PORT=${PUBLIC_API_PORT}" | sudo tee -a "$ENV_FILE"
 echo "PG_PORT=${PG_PORT}" | sudo tee -a "$ENV_FILE"
+# maximum number of PostgreSQL connections; export PG_MAX_CONNECTIONS before running this script to change it
+echo "PG_MAX_CONNECTIONS=${PG_MAX_CONNECTIONS:-300}" | sudo tee -a "$ENV_FILE"
 echo "INSTANCE_SUFFIX=${INSTANCE_SUFFIX}" | sudo tee -a "$ENV_FILE"
 echo "NETWORK_NAME=${NETWORK_NAME}" | sudo tee -a "$ENV_FILE"
 export ITR_API_PORT=$API_PORT

@@ -17,6 +17,9 @@ RUN apt-get update && apt-get upgrade -y
 RUN apt-get install -y postgresql-18-cron cron zip
 
 COPY startMe.sh /tmp/startMe.sh
+# Not used: PostgreSQL reads the postgresql.conf in its data folder; startMe.sh sets max_connections.
+# Kept for reference (CHG-004 item 16b). Do not activate as is: its values (1000 connections, work_mem 64MB)
+# do not fit a small server, and it may hold parameters an older PostgreSQL version had.
 COPY postgresql.conf /tmp/postgresql.conf
 RUN chmod +x /tmp/startMe.sh
 

@@ -65,17 +65,32 @@ echo "host    replication     all             ::1/128                 trust" >> 
 echo "# TYPE DATABASE USER CIDR-ADDRESS  METHOD" >> /var/lib/postgresql/18/docker/pg_hba.conf
 echo "host    all             all             0.0.0.0/0               md5" >> /var/lib/postgresql/18/docker/pg_hba.conf
 
-# check for scheduled jobs
+# Scheduled database maintenance: backup of all databases at 2 AM, vacuum at 3 AM, reindex at 4 AM
+# (container time, UTC). mountAndBackup.sh on the host copies /backup (database/backup on the host) to the
+# backup disk. Until 2026-12 these jobs never ran (CHG-004 item 25): no cron daemon was started, the lines had
+# no user field (required in /etc/cron.d) and a check that never matched appended them again at every start.
+# The file is now written fresh at every start and cron is started below.
 mkdir -p /etc/cron.d
-export cron_check=$(grep databases /etc/cron.d/root)
-if [ -z $cron_check ]; then
-  echo Scheduling db maintentance : backup of all databases at 2 AM, vacuum at 3 AM, reindex at 4AM
-  echo "0    2       *       *       *       /usr/lib/postgresql/18/bin/pg_dumpall --disable-triggers -U postgres > /backup/full-daily-backup.sql && zip /backup/full-daily-backup.zip /backup/full-daily-backup.sql  && rm /backup/full-daily-backup.sql" >> /etc/cron.d/root
-  echo "0    3       *       *       *       /usr/lib/postgresql/18/bin/vacuumdb -z -U postgres -a"  >> /etc/cron.d/root
-  echo "0    4       *       *       *       /usr/lib/postgresql/18/bin/reindexdb -U postgres -a"  >> /etc/cron.d/root
-fi
+echo Scheduling db maintenance : backup of all databases at 2 AM, vacuum at 3 AM, reindex at 4 AM
+cat > /etc/cron.d/root <<'CRONEOF'
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+0 2 * * * root /usr/lib/postgresql/18/bin/pg_dumpall --disable-triggers -U postgres > /backup/full-daily-backup.sql && zip /backup/full-daily-backup.zip /backup/full-daily-backup.sql && rm /backup/full-daily-backup.sql
+0 3 * * * root /usr/lib/postgresql/18/bin/vacuumdb -z -U postgres -a
+0 4 * * * root /usr/lib/postgresql/18/bin/reindexdb -U postgres -a
+CRONEOF
+chmod 644 /etc/cron.d/root
+# the cron daemon runs in the background next to PostgreSQL
+cron
 
 # start postgres as main docker process. If postgres crashes the container will automatically restart
 cd /usr/lib/postgresql/18
 cd bin
-echo 'postgres' | su postgres -p
+# max_connections comes from PG_MAX_CONNECTIONS (.env, default 300). PostgreSQL reads the postgresql.conf
+# that initdb wrote into the data folder; its default of 100 connections was too low for two APIs with a
+# connection pool per database (CHG-004 item 16b). The value must be a number.
+case "$PG_MAX_CONNECTIONS" in
+  ''|*[!0-9]*) PG_MAX_CONNECTIONS=300 ;;
+esac
+echo "Starting PostgreSQL with max_connections=$PG_MAX_CONNECTIONS"
+echo "postgres -c max_connections=$PG_MAX_CONNECTIONS" | su postgres -p

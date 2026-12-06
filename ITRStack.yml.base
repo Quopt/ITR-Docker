@@ -126,6 +126,7 @@ services:
     environment:
       - PG_PASSWORD=${PG_PASSWORD}
       - POSTGRES_PASSWORD=${PG_PASSWORD}
+      - PG_MAX_CONNECTIONS=${PG_MAX_CONNECTIONS:-300}
     networks:
       - ${NETWORK_NAME}
     logging: *itr-logging
