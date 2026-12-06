@@ -15,7 +15,9 @@
    server {
     client_max_body_size 20M;
     listen 443 ssl;
-    listen [::]:443;
+    listen [::]:443 ssl;
+    # HTTP/2: a browser fetches all web client files over one connection (needs nginx 1.25.1 or later)
+    http2 on;
 
     ssl_certificate      /etc/nginx/ssl/$WWWInstance/fullchain.pem;
     ssl_certificate_key  /etc/nginx/ssl/$WWWInstance/privkey.pem;

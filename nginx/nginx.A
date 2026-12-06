@@ -63,6 +63,11 @@ http {
     gzip_proxied    any;
     gzip_types text/plain text/css application/javascript application/json font/woff2;
 
+    # TLS session reuse: a returning browser resumes its session instead of a full handshake
+    # (10 MB holds about 40,000 sessions). Saves the processor time of the key exchange.
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1h;
+
    upstream backend-itr-api {
         server itr-api${INSTANCE_SUFFIX}:80;
         keepalive 50;
