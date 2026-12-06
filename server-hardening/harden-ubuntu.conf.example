@@ -37,6 +37,12 @@ EXT_IFS=auto
 INSTALL_DOCKER=yes
 RUN_DOCKER_HELLO_WORLD=yes
 
+# Folder on a data disk for Docker's images, containers and build cache, for example /data.
+# Docker then uses <folder>/docker and <folder>/containerd. Mount the disk first (ext4 or xfs,
+# listed in /etc/fstab). Empty (default) = Docker's own folders on the system disk.
+# Set this before Docker is installed: existing images are not moved.
+DOCKER_STORAGE_DIR=
+
 # Ubuntu installs its security updates automatically every day (unattended-upgrades).
 # yes (default) = Docker's own packages are updated automatically too. An update of Docker
 # restarts the Docker service, and with it the ITR containers (a short interruption).

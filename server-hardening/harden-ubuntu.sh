@@ -28,7 +28,7 @@
 # Steps:
 #   1. check the operating system, conflicting firewall tools and a Docker snap
 #   2. update the system
-#   3. install Docker from Docker's own repository
+#   3. install Docker from Docker's own repository (optionally with its storage on a data disk)
 #   4. automatic daily updates (unattended-upgrades), including Docker's own packages
 #   5. create the admin account (password is asked interactively, never stored)
 #   6. SSH: other port, no root login (drop-in file, original sshd_config untouched)
@@ -63,6 +63,7 @@ ALLOW_PING=${ALLOW_PING:-yes}
 EXT_IFS=${EXT_IFS:-auto}
 INSTALL_DOCKER=${INSTALL_DOCKER:-yes}
 RUN_DOCKER_HELLO_WORLD=${RUN_DOCKER_HELLO_WORLD:-yes}
+DOCKER_STORAGE_DIR=${DOCKER_STORAGE_DIR:-}
 AUTO_UPDATE_DOCKER=${AUTO_UPDATE_DOCKER:-yes}
 CLEAR_ROOT_HISTORY=${CLEAR_ROOT_HISTORY:-yes}
 ALLOW_UNTESTED_OS=${ALLOW_UNTESTED_OS:-no}
@@ -113,6 +114,40 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get -y upgrade
 
+# Put Docker's storage on a data disk. Docker 29 and later keep images and build layers in the
+# containerd image store (/var/lib/containerd), not in Docker's data-root, so both are moved.
+set_docker_storage() {
+    local dir=$1 fstype changed=no
+    [ -d "$dir" ] || die "DOCKER_STORAGE_DIR $dir does not exist. Mount the data disk first."
+    fstype=$(findmnt -n -o FSTYPE -T "$dir")
+    case "$fstype" in
+        ext4|xfs|btrfs) ;;
+        *) die "DOCKER_STORAGE_DIR $dir is on a $fstype file system; Docker needs ext4, xfs or btrfs" ;;
+    esac
+    # Docker's own data-root
+    if [ ! -s /etc/docker/daemon.json ]; then
+        install -d -m 0755 /etc/docker
+        printf '{ "data-root": "%s/docker" }\n' "$dir" > /etc/docker/daemon.json
+        changed=yes
+    elif ! grep -q '"data-root"' /etc/docker/daemon.json; then
+        warn "/etc/docker/daemon.json exists without data-root; add \"data-root\": \"$dir/docker\" yourself"
+    fi
+    # containerd's root (image store)
+    if [ -f /etc/containerd/config.toml ] && ! grep -qE '^[[:space:]]*root[[:space:]]*=' /etc/containerd/config.toml; then
+        sed -i "1i # ITR: images and containers on the data disk (harden-ubuntu.sh)\nroot = \"$dir/containerd\"" /etc/containerd/config.toml
+        changed=yes
+    fi
+    if [ "$changed" = yes ]; then
+        systemctl stop docker.socket docker containerd 2>/dev/null || true
+        install -d -m 0711 "$dir/docker" "$dir/containerd"
+        # move what a fresh installation already wrote (the hello-world image at most)
+        [ -d /var/lib/containerd ] && cp -a /var/lib/containerd/. "$dir/containerd/" && rm -rf /var/lib/containerd
+        [ -d /var/lib/docker ] && cp -a /var/lib/docker/. "$dir/docker/" && rm -rf /var/lib/docker
+        systemctl start containerd docker
+    fi
+    echo "Docker storage: $(docker info --format '{{.DockerRootDir}}'), containerd: $(containerd config dump 2>/dev/null | sed -n 's/^root = //p' | tr -d "'\"")"
+}
+
 # ---------------------------------------------------------------- 3. Docker
 if is_yes "$INSTALL_DOCKER"; then
     log "3. Installing Docker"
@@ -136,6 +171,9 @@ if is_yes "$INSTALL_DOCKER"; then
             > /etc/apt/sources.list.d/docker.list
         apt-get update
         apt-get -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    fi
+    if [ -n "$DOCKER_STORAGE_DIR" ]; then
+        set_docker_storage "$DOCKER_STORAGE_DIR"
     fi
     systemctl enable --now docker
     if is_yes "$RUN_DOCKER_HELLO_WORLD"; then
