@@ -11,11 +11,12 @@
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
-apt update -y && apt upgrade -y
-npm update -g
+# Python, Node.js and the system packages are part of the image (see Dockerfile). Only the Python
+# packages are installed at start: the public API can be updated with new code
+# (installpublics/itr-public-api), and with it requirements.txt.
 cd /etc/ITR/Public-API
 rm -rf .venv
-/usr/bin/python3.11 -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt

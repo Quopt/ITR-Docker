@@ -15,11 +15,11 @@ FROM docker.io/nginx:alpine-perl
 
 USER root
 
-# check https://geko.cloud/en/nginx-letsencrypt-certbot-docker-alpine/
-RUN apk update && apk add wget cifs-utils samba samba-common-tools supervisor apache2-utils openrc py-pip gcc musl-dev build-base openldap-dev
-RUN apk add python3 python3-dev py3-pip build-base libressl-dev musl-dev libffi-dev rust cargo certbot certbot-nginx
-#RUN pip3 install pip --upgrade # --break-system-packages
-#RUN pip3 install certbot-nginx # --break-system-packages
+# Only what nginx and Let's Encrypt need: certbot (webroot, see buildNginx.sh) and its nginx plugin
+# (renewal configurations made before 2026-11 used it). The perl module comes with the base image.
+# Removed 2026-12-06 because nothing used them: samba, cifs-utils, supervisor, openrc,
+# apache2-utils, compilers (gcc, build-base, rust, cargo) and development headers.
+RUN apk update && apk upgrade && apk add --no-cache certbot certbot-nginx
 RUN mkdir /etc/letsencrypt
 
 RUN mkdir /etc/nginx/ssl

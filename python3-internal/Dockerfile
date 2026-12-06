@@ -11,16 +11,21 @@
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
-FROM ubuntu:latest
+# Internal ITR API (ITR-API). Same Ubuntu release as the tested host (Ubuntu Server 26.04 LTS),
+# pinned so the base does not change with a new Ubuntu release. Python (3.14) and Node.js (22)
+# come from Ubuntu itself: no PPAs, no third-party install scripts.
+# System packages are installed here, at build time. Patch them by rebuilding the image.
+FROM ubuntu:26.04
 
+ENV DEBIAN_FRONTEND=noninteractive
 WORKDIR /etc/ITR
 
 RUN apt-get update && \
     apt-get -y upgrade && \
-    apt-get install -y --no-install-recommends tzdata && \
-    apt-get install -y python3-pip build-essential libssl-dev libffi-dev vim git wget xvfb libpq-dev python3-bs4 python3-venv unixodbc unixodbc-dev libffi-dev nodejs
+    apt-get install -y --no-install-recommends tzdata ca-certificates && \
+    apt-get install -y python3 python3-venv python3-dev python3-pip build-essential libpq-dev libssl-dev libffi-dev git vim wget nodejs && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
 
 COPY startMe.sh .
-RUN chmod 777 startMe.sh && chmod +X startMe.sh
-
+RUN chmod 755 startMe.sh
 ENTRYPOINT ["bash","-c","/etc/ITR/startMe.sh"]

@@ -11,12 +11,17 @@
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
+# Python and the system packages are part of the image (see Dockerfile). Only the Python packages
+# are installed at start: the API can update its own code (installpublics/itr-api), and with it
+# requirements.txt.
 cd /etc/ITR/API
-apt update -y && apt upgrade -y
-apt install -y software-properties-common && add-apt-repository -y ppa:deadsnakes/ppa && apt update && apt install -y python3.11 python3.11-venv  python3.11-dev
-python3.11 -m venv .venv
-cd /etc/ITR/API
+
+# The virtual environment lives in the mounted code folder. Recreate it when it was made with
+# another Python version (for example 3.11 from an older image).
+if [ "$(.venv/bin/python3 --version 2>/dev/null)" != "$(python3 --version)" ]; then
+    rm -rf .venv
+    python3 -m venv .venv
+fi
 source .venv/bin/activate
 pip install -r requirements.txt
 python application.py
-#sleep infinity
