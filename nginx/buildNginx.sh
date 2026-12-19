@@ -11,7 +11,15 @@
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 # FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for details.
 
-echo 1 > /var/run/nginx.pid
+# Reload nginx only when it runs. Until 2026-12 this script wrote 1 into /var/run/nginx.pid, so that
+# 'nginx -s reload' never signalled a stale pid. But when the script ran while nginx was running (a
+# configuration rebuild), the real pid was lost and every later reload, including the one in the
+# certificate renewal deploy hook, went to pid 1 and was ignored (CHG-004 item 21).
+reload_nginx() {
+ if pgrep -x nginx > /dev/null; then
+  nginx -s reload
+ fi
+}
 cd /etc/certbot/
 # acquire certificates
 export WWWOLD=$WWW
@@ -60,4 +68,4 @@ then
 fi
 
 cp nginx.conf /etc/nginx/nginx.conf
-nginx -s reload
+reload_nginx

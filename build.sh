@@ -14,6 +14,8 @@
 # The images are always built from scratch (--pull --no-cache): the system packages are
 # installed and patched at build time, so a cached build layer would keep old packages.
 # Run prepareITR.sh again (with NOSSH) or this script to install the latest patches.
+# stop at the first image that fails to build, so prepareITR.sh can report it (CHG-004 item 2)
+set -e
 BUILD="sudo docker build --pull --no-cache"
 cd postgres
 $BUILD -t itr-postgres-container .

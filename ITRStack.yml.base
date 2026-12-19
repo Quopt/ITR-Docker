@@ -90,7 +90,10 @@ services:
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/application.cfg:/etc/ITR/API/instance/application.cfg:z
       # the public API reads its own instance/application.cfg; it uses the same settings
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/application.cfg:/etc/ITR/Public-API/instance/application.cfg:z
-      - /data/ITR-data/instance${INSTANCE_SUFFIX}/log/external:/etc/ITR/API/instance/log:z
+      # the public API runs from /etc/ITR/Public-API and writes instance/log/ITR_API.log relative to
+      # that folder; until 2026-12 this folder was mounted at /etc/ITR/API/instance/log, so the log
+      # ended up inside the code folder /data/ITR-public-API<n> (CHG-004 item 6)
+      - /data/ITR-data/instance${INSTANCE_SUFFIX}/log/external:/etc/ITR/Public-API/instance/log:z
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/translations:/etc/ITR/API/instance/translations:z
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/media:/etc/ITR/API/instance/media:z
       - /data/ITR-data/instance${INSTANCE_SUFFIX}/cache:/etc/ITR/API/instance/cache:z

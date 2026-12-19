@@ -105,6 +105,15 @@ if [ ! -f /etc/itr/firewall.conf ] && [ -t 0 ]; then
     done
 fi
 
+# Stop with a clear message when an essential step fails (CHG-004 item 2). Until 2026-12 the script
+# printed DONE! even when building the containers or starting the stack had failed.
+fail() {
+    set +x
+    echo
+    echo "ERROR: $1 failed. The installation is NOT complete; see the messages above." >&2
+    exit 1
+}
+
 set -x # all commands to stdout
 
 # install packages 
@@ -239,7 +248,7 @@ export ITR_PUBLIC_API_PORT=$PUBLIC_API_PORT
 # Build containers
 sudo chmod +x build.sh
 sudo chmod +x cleanup.sh
-sudo ./build.sh
+sudo ./build.sh || fail "Building the containers (build.sh)"
 
 # Certificaten indien nodig
 if [ "$SSH_MODE" == "SSH" ]; then
@@ -255,6 +264,17 @@ if [ "$SSH_MODE" == "SSH" ]; then
     itr-nginx-container sh -c "/etc/certbot/buildNginx.sh FIRSTSTART"
 fi
 
+# A failed certificate request does not stop the installation: nginx then serves that name over
+# HTTP only (see nginx/buildNginx.sh). It is reported at the end instead of a plain DONE!.
+MISSING_CERTS=""
+if [ "$SSH_MODE" == "SSH" ]; then
+  for name in $WWW; do
+    if ! sudo test -f "/data/ITR-data/nginx/certificates/$name/fullchain.pem"; then
+      MISSING_CERTS="$MISSING_CERTS $name"
+    fi
+  done
+fi
+
 # Start containers met eigen netwerk en env file
 # /data/ITR-Docker belongs to root (cloned with sudo), so remove and write the file with sudo
 sudo rm -f ITRStack${INSTANCE_SUFFIX}.yml
@@ -263,9 +283,17 @@ sudo rm -f ITRStack${INSTANCE_SUFFIX}.yml
 # Docker Compose takes them from the .env file and no password ends up in the generated stack file.
 envsubst '${INSTANCE_SUFFIX} ${NETWORK_NAME} ${NGINX_HTTP_PORT} ${NGINX_HTTPS_PORT} ${PG_PORT} ${WWW} ${EMAIL}' < ITRStack.yml.base | sudo tee ITRStack${INSTANCE_SUFFIX}.yml > /dev/null
 
-sudo docker compose --env-file "$ENV_FILE" -f ITRStack${INSTANCE_SUFFIX}.yml up -d --force-recreate
+sudo docker compose --env-file "$ENV_FILE" -f ITRStack${INSTANCE_SUFFIX}.yml up -d --force-recreate \
+  || fail "Starting the containers (docker compose)"
 
 set +x
+if [ -n "$MISSING_CERTS" ]; then
+  echo
+  echo "WARNING: no certificate was obtained for:$MISSING_CERTS"
+  echo "These names are served over HTTP only. Check that DNS points to this server and that port 80"
+  echo "is reachable from the internet, then run this script again."
+  echo
+fi
 echo "DONE! Stack $INSTANCE_NUMBER draait in netwerk $NETWORK_NAME."
 echo "Please note that if you are using multiple networks/customers on a single server you will need to enable HAProxy. "
 echo "The HAProxy files are in the folder haproxy (see haproxy/README.md)."
